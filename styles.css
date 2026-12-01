@@ -457,7 +457,8 @@ button {
     align-items: center;
     justify-content: center;
     width: 100%;
-    padding: 10px 0 6px;
+    min-height: 44px;
+    padding: 0;
     border: 0;
     background: transparent;
     flex: none;
@@ -472,6 +473,7 @@ button {
 
   .panel.is-collapsed {
     height: auto;
+    min-height: 44px;
   }
 
   .panel.is-collapsed .panel__body {

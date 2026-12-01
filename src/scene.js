@@ -123,6 +123,7 @@ export function createStage(container) {
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** Content box the camera was fit to. Resize and insets reuse it so a mid-tween measure cannot shrink the frame. */
   let framedBox = /** @type {THREE.Box3 | null} */ (null);
+  const _size = new THREE.Vector3();
   let viewW = 0;
   let viewH = 0;
   let layoutKey = '';
@@ -190,6 +191,10 @@ export function createStage(container) {
     }
   }
 
+  controls.addEventListener('start', () => {
+    dropJobs((job) => job.name === 'camera');
+  });
+
   function animate(name, duration, step) {
     dropJobs((job) => job.name === name);
     if (reduced() || duration <= 0) {
@@ -216,6 +221,13 @@ export function createStage(container) {
   }
 
   function measure() {
+    /** @type {{ obj: THREE.Object3D, x: number, y: number, z: number }[]} */
+    const saved = [];
+    content.traverse((obj) => {
+      if (!obj.userData.figure) return;
+      saved.push({ obj, x: obj.scale.x, y: obj.scale.y, z: obj.scale.z });
+      obj.scale.setScalar(1);
+    });
     content.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(content);
     const anchor = new THREE.Vector3();
@@ -224,6 +236,8 @@ export function createStage(container) {
       obj.getWorldPosition(anchor);
       box.expandByPoint(anchor);
     });
+    for (const item of saved) item.obj.scale.set(item.x, item.y, item.z);
+    if (saved.length) content.updateMatrixWorld(true);
     return box;
   }
 
@@ -232,8 +246,20 @@ export function createStage(container) {
     frameContent(box, animateCamera);
   }
 
+  function syncDepth() {
+    const radius = Math.max(0.001, camera.position.distanceTo(controls.target));
+    const contentSize = framedBox && !framedBox.isEmpty() ? framedBox.getSize(_size).length() : 0;
+    // near 0.05 puts a point at `radius` on NDC z ≈ 1, so radius*4 still clips it.
+    camera.near = Math.max(0.05, radius * 0.02);
+    camera.far = Math.max(240, radius * 4 + contentSize);
+    camera.updateProjectionMatrix();
+    scene.fog.near = Math.max(6, radius * 0.9);
+    scene.fog.far = Math.max(scene.fog.near + 12, radius * 3.4);
+  }
+
   function renderNow() {
     controls.update();
+    syncDepth();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
   }
@@ -244,8 +270,18 @@ export function createStage(container) {
     for (let i = jobs.length - 1; i >= 0; i--) {
       const job = jobs[i];
       const t = Math.min(1, (now - job.start) / job.duration);
-      job.step(t);
-      if (t >= 1) jobs.splice(i, 1);
+      let failed = false;
+      try {
+        job.step(t);
+      } catch (error) {
+        failed = true;
+        console.error(error);
+      } finally {
+        if (failed || t >= 1) {
+          const index = jobs.indexOf(job);
+          if (index !== -1) jobs.splice(index, 1);
+        }
+      }
     }
     renderNow();
   }
@@ -298,6 +334,7 @@ export function createStage(container) {
   }
 
   function applyCompare(areaM2, ids, tweenSize) {
+    dropJobs((job) => job.name === 'plates');
     const list = footprints(ids);
     const endSide = sideOf(areaM2);
     const startSide = state.plates[2].side;
@@ -364,8 +401,6 @@ export function createStage(container) {
       camera.position.copy(controls.target).add(new THREE.Vector3().setFromSphericalCoords(radius, phi, theta));
       controls.minDistance = Math.min(endMin, radius * 0.999);
       controls.maxDistance = Math.max(endMax, radius * 1.001);
-      scene.fog.near = Math.max(6, radius * 0.9);
-      scene.fog.far = Math.max(scene.fog.near + 12, radius * 3.4);
       controls.update();
     };
 

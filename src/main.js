@@ -41,8 +41,9 @@ const PRESETS = [
 ];
 
 const COUNT_MAX = 4;
-const AREA_MIN = 0.5;
-const AREA_MAX = 300;
+const AREA_MIN_M2 = 0.5;
+const AREA_MAX_M2 = 300 * TSUBO_M2;
+const AREA_STEP_M2 = 0.1;
 
 /** @returns {AppState} */
 export function createState() {
@@ -103,9 +104,28 @@ function clampCount(n) {
   return Math.min(COUNT_MAX, Math.max(0, n));
 }
 
-/** @param {number} n */
-function clampArea(n) {
-  return Math.min(AREA_MAX, Math.max(AREA_MIN, n));
+/**
+ * Clamp an input in the current unit so the square-meter area stays inside
+ * 0.5㎡ .. 300坪.
+ * @param {number} value
+ * @param {AreaUnit} unit
+ */
+function clampArea(value, unit) {
+  const m2 = Math.min(AREA_MAX_M2, Math.max(AREA_MIN_M2, toM2(value, unit)));
+  return unit === 'tsubo' ? m2 / TSUBO_M2 : m2;
+}
+
+/** @param {AreaUnit} unit */
+function areaFieldBounds(unit) {
+  const tsubo = unit === 'tsubo';
+  const min = tsubo ? AREA_MIN_M2 / TSUBO_M2 : AREA_MIN_M2;
+  const max = tsubo ? AREA_MAX_M2 / TSUBO_M2 : AREA_MAX_M2;
+  const step = tsubo ? AREA_STEP_M2 / TSUBO_M2 : AREA_STEP_M2;
+  return {
+    min: Math.floor((min + 1e-9) * 100) / 100,
+    max: Math.ceil((max - 1e-9) * 100) / 100,
+    step,
+  };
 }
 
 /** Two decimals, trailing zeros dropped, full precision stays in state. */
@@ -264,22 +284,20 @@ function boot() {
 
   areaInput.addEventListener('input', () => {
     const n = parseArea(areaInput.value);
-    if (n === null || n < AREA_MIN || n > AREA_MAX) return;
+    if (n === null) return;
+    const m2 = toM2(n, state.areaUnit);
+    if (m2 < AREA_MIN_M2 || m2 > AREA_MAX_M2) return;
     commit({ areaValue: n });
   });
 
   areaInput.addEventListener('blur', () => {
     const shown = formatInputValue(state.areaValue);
-    if (areaInput.value.trim() === shown) {
+    const n = parseArea(areaInput.value);
+    if (n === null) {
       areaInput.value = shown;
       return;
     }
-    const n = Number(areaInput.value);
-    if (!Number.isFinite(n)) {
-      areaInput.value = shown;
-      return;
-    }
-    commit({ areaValue: clampArea(n) });
+    commit({ areaValue: clampArea(n, state.areaUnit) });
     areaInput.value = formatInputValue(state.areaValue);
   });
 
@@ -336,6 +354,10 @@ function boot() {
     compareSection.hidden = !compare;
     homeSection.hidden = compare;
 
+    const bounds = areaFieldBounds(state.areaUnit);
+    areaInput.min = String(bounds.min);
+    areaInput.max = String(bounds.max);
+    areaInput.step = String(bounds.step);
     if (options.refreshArea || document.activeElement !== areaInput) {
       const shown = formatInputValue(state.areaValue);
       if (areaInput.value !== shown) areaInput.value = shown;
