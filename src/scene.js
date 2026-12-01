@@ -30,6 +30,12 @@ const SLAB_H = 0.3;
 const SLAB_MARGIN = 0.18;
 const ROOM_TINTS = [0xefe6d8, 0xf6efe2, 0xe7efe6, 0xf3e6e1, 0xe9e6f3, 0xf4f0e4, 0xe5eef2];
 
+/** Near plane syncDepth writes for a camera-to-target radius. */
+function nearForRadius(radius) {
+  // 0.05 puts a point at `radius` on NDC z ≈ 1, so radius*4 still clips it.
+  return Math.max(0.05, radius * 0.02);
+}
+
 /**
  * Key light, high and to the viewer's front-left of the default azimuth-45 camera
  * (camera on +X/+Z). Shadows fall back-right.
@@ -249,8 +255,7 @@ export function createStage(container) {
   function syncDepth() {
     const radius = Math.max(0.001, camera.position.distanceTo(controls.target));
     const contentSize = framedBox && !framedBox.isEmpty() ? framedBox.getSize(_size).length() : 0;
-    // near 0.05 puts a point at `radius` on NDC z ≈ 1, so radius*4 still clips it.
-    camera.near = Math.max(0.05, radius * 0.02);
+    camera.near = nearForRadius(radius);
     camera.far = Math.max(240, radius * 4 + contentSize);
     camera.updateProjectionMatrix();
     scene.fog.near = Math.max(6, radius * 0.9);
@@ -438,7 +443,7 @@ export function createStage(container) {
       camera.updateMatrixWorld(true);
       for (const corner of corners) {
         view.copy(corner).applyMatrix4(camera.matrixWorldInverse);
-        if (view.z > -camera.near) return false;
+        if (view.z > -nearForRadius(radius)) return false;
         view.applyMatrix4(camera.projectionMatrix);
         const x = (view.x * 0.5 + 0.5) * width;
         const y = (-view.y * 0.5 + 0.5) * height;

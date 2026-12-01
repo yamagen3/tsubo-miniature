@@ -43,7 +43,7 @@ const PRESETS = [
 const COUNT_MAX = 4;
 const AREA_MIN_M2 = 0.5;
 const AREA_MAX_M2 = 300 * TSUBO_M2;
-const AREA_STEP_M2 = 0.1;
+const AREA_STEP = 0.1;
 
 /** @returns {AppState} */
 export function createState() {
@@ -115,16 +115,31 @@ function clampArea(value, unit) {
   return unit === 'tsubo' ? m2 / TSUBO_M2 : m2;
 }
 
-/** @param {AreaUnit} unit */
+/** One decimal, on the 0.1 grid, never above `value`. */
+function stepFloor(value) {
+  return Math.floor((value + 1e-9) * 10) / 10;
+}
+
+/** One decimal, on the 0.1 grid, never below `value`. */
+function stepCeil(value) {
+  return Math.ceil((value - 1e-9) * 10) / 10;
+}
+
+/**
+ * Spinner limits in the unit the field shows. Step is 0.1 in both units so
+ * typed values land on the grid. The m² clamp stays the real limit: the
+ * minimum is the first aligned step at or above it, the maximum the last
+ * aligned step at or below it.
+ * @param {AreaUnit} unit
+ */
 function areaFieldBounds(unit) {
-  const tsubo = unit === 'tsubo';
-  const min = tsubo ? AREA_MIN_M2 / TSUBO_M2 : AREA_MIN_M2;
-  const max = tsubo ? AREA_MAX_M2 / TSUBO_M2 : AREA_MAX_M2;
-  const step = tsubo ? AREA_STEP_M2 / TSUBO_M2 : AREA_STEP_M2;
+  if (unit === 'm2') {
+    return { min: AREA_MIN_M2, max: stepFloor(AREA_MAX_M2), step: AREA_STEP };
+  }
   return {
-    min: Math.floor((min + 1e-9) * 100) / 100,
-    max: Math.ceil((max - 1e-9) * 100) / 100,
-    step,
+    min: stepCeil(AREA_MIN_M2 / TSUBO_M2),
+    max: stepFloor(AREA_MAX_M2 / TSUBO_M2),
+    step: AREA_STEP,
   };
 }
 
@@ -292,6 +307,10 @@ function boot() {
 
   areaInput.addEventListener('blur', () => {
     const shown = formatInputValue(state.areaValue);
+    if (areaInput.value.trim() === shown) {
+      areaInput.value = shown;
+      return;
+    }
     const n = parseArea(areaInput.value);
     if (n === null) {
       areaInput.value = shown;
