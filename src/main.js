@@ -289,7 +289,37 @@ function boot() {
     panel.classList.toggle('is-collapsed', !sheetOpen);
     sheetHandle.setAttribute('aria-expanded', String(sheetOpen));
     sheetLabel.textContent = sheetOpen ? 'パネルを畳む' : 'パネルを開く';
+    syncInsets();
   });
+  panel.addEventListener('transitionend', (event) => {
+    if (event.target !== panel) return;
+    syncInsets();
+  });
+
+  function syncInsets() {
+    const mast = document.querySelector('.mast');
+    const panelRect = panel.getBoundingClientRect();
+    const top = mast instanceof HTMLElement ? Math.max(0, mast.getBoundingClientRect().bottom) : 0;
+    const mobile = window.matchMedia('(max-width: 639px)').matches;
+    if (mobile) {
+      stage.setInsets({
+        top,
+        right: 0,
+        bottom: Math.max(0, window.innerHeight - panelRect.top),
+        left: 0,
+      });
+      return;
+    }
+    stage.setInsets({
+      top,
+      right: Math.max(0, window.innerWidth - panelRect.left),
+      bottom: 0,
+      left: 0,
+    });
+  }
+
+  window.addEventListener('resize', syncInsets);
+  if (document.fonts) document.fonts.ready.then(syncInsets);
 
   /** @param {Partial<AppState>} patch @param {{ refreshArea?: boolean }} [options] */
   function commit(patch, options) {
@@ -345,6 +375,7 @@ function boot() {
   }
 
   paint();
+  syncInsets();
   stage.setView(toView(state));
 }
 

@@ -31,8 +31,19 @@ const SLAB_MARGIN = 0.18;
 const ROOM_TINTS = [0xefe6d8, 0xf6efe2, 0xe7efe6, 0xf3e6e1, 0xe9e6f3, 0xf4f0e4, 0xe5eef2];
 
 /**
+ * Key light, high and to the viewer's front-left of the default azimuth-45 camera
+ * (camera on +X/+Z). Shadows fall back-right.
+ * @type {THREE.Vector3}
+ */
+const SUN_OFFSET = new THREE.Vector3(4, 14, 11);
+
+/**
  * @param {HTMLElement} container
- * @returns {{ setView(view: import('./data.js').View): void, dispose(): void }}
+ * @returns {{
+ *   setView(view: import('./data.js').View): void,
+ *   setInsets(insets: { top?: number, right?: number, bottom?: number, left?: number }): void,
+ *   dispose(): void,
+ * }}
  */
 export function createStage(container) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -78,8 +89,8 @@ export function createStage(container) {
   controls.target.set(0, 0.2, 0);
   controls.update();
 
-  const sun = new THREE.DirectionalLight(0xfff6e8, 1.6);
-  sun.position.set(-8, 14, -6);
+  const sun = new THREE.DirectionalLight(0xfff6e8, 2.8);
+  sun.position.copy(SUN_OFFSET);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 4;
@@ -87,7 +98,7 @@ export function createStage(container) {
   sun.shadow.normalBias = 0.04;
   sun.shadow.camera.near = 0.5;
   sun.shadow.camera.far = 80;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xe8e0d4, 0.9), sun, sun.target);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xe8e0d4, 1.7), sun, sun.target);
 
   const mats = createMaterials();
   const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 72), mats.ground);
@@ -108,18 +119,65 @@ export function createStage(container) {
     framed: false,
   };
 
+  /** @type {{ top: number, right: number, bottom: number, left: number }} */
+  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** Content box the camera was fit to. Resize and insets reuse it so a mid-tween measure cannot shrink the frame. */
+  let framedBox = /** @type {THREE.Box3 | null} */ (null);
+  let viewW = 0;
+  let viewH = 0;
+  let layoutKey = '';
+
   let disposed = false;
   let raf = 0;
+
+  function applyViewport() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width < 1 || height < 1) return false;
+    camera.setViewOffset(
+      width,
+      height,
+      (insets.right - insets.left) / 2,
+      (insets.bottom - insets.top) / 2,
+      width,
+      height,
+    );
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+    labelRenderer.setSize(width, height);
+    return true;
+  }
 
   function resize() {
     const width = container.clientWidth;
     const height = container.clientHeight;
-    if (width < 1 || height < 1) return;
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height, false);
-    labelRenderer.setSize(width, height);
+    if (width === viewW && height === viewH) return;
+    if (!applyViewport()) return;
+    viewW = width;
+    viewH = height;
+    refit(false);
+  }
+
+  /**
+   * @param {{ top?: number, right?: number, bottom?: number, left?: number }} next
+   */
+  function setInsets(next) {
+    const incoming = {
+      top: Math.max(0, Number(next.top) || 0),
+      right: Math.max(0, Number(next.right) || 0),
+      bottom: Math.max(0, Number(next.bottom) || 0),
+      left: Math.max(0, Number(next.left) || 0),
+    };
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const key = `${incoming.top}|${incoming.right}|${incoming.bottom}|${incoming.left}|${width}|${height}`;
+    if (key === layoutKey) return;
+    insets = incoming;
+    layoutKey = key;
+    if (!applyViewport()) return;
+    viewW = width;
+    viewH = height;
+    refit(false);
   }
 
   const observer = new ResizeObserver(resize);
@@ -159,7 +217,19 @@ export function createStage(container) {
 
   function measure() {
     content.updateMatrixWorld(true);
-    return new THREE.Box3().setFromObject(content);
+    const box = new THREE.Box3().setFromObject(content);
+    const anchor = new THREE.Vector3();
+    content.traverse((obj) => {
+      if (!obj.isCSS2DObject) return;
+      obj.getWorldPosition(anchor);
+      box.expandByPoint(anchor);
+    });
+    return box;
+  }
+
+  function refit(animateCamera) {
+    const box = framedBox ? framedBox.clone() : measure();
+    frameContent(box, animateCamera);
   }
 
   function renderNow() {
@@ -196,7 +266,7 @@ export function createStage(container) {
       const { born, box } = applyCompare(area, figures, tweenSize);
       state.areaM2 = area;
       state.figures = figures.slice();
-      frameContent(box);
+      frameContent(box, true);
       for (const group of born) popIn(group);
       renderNow();
       return;
@@ -222,7 +292,7 @@ export function createStage(container) {
     }
     const born = placeHomeFigures(state.home, figures, forgetFigure);
     state.figures = figures.slice();
-    frameContent(measure());
+    frameContent(measure(), true);
     for (const group of born) popIn(group);
     renderNow();
   }
@@ -268,24 +338,21 @@ export function createStage(container) {
     return { born, box };
   }
 
-  function frameContent(box) {
+  function frameContent(box, animateCamera) {
     if (!box || box.isEmpty()) return;
+    framedBox = box.clone();
     const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const maxSize = Math.max(size.x, size.y, size.z, 0.6);
-    const fitHeight = maxSize / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
-    const dist = (Math.max(fitHeight, fitHeight / Math.max(camera.aspect, 0.25))) * 1.32;
-
     const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
     let theta = Math.PI / 4;
     let phi = Math.PI / 4;
-    let startRadius = dist;
     if (state.framed && offset.lengthSq() > 1e-6) {
       const spherical = new THREE.Spherical().setFromVector3(offset);
       theta = spherical.theta;
       phi = THREE.MathUtils.clamp(spherical.phi, controls.minPolarAngle, controls.maxPolarAngle);
-      startRadius = spherical.radius;
     }
+    const dist = fitDistance(box, center, theta, phi);
+    let startRadius = dist;
+    if (state.framed && offset.lengthSq() > 1e-6) startRadius = offset.length();
     state.framed = true;
 
     const startTarget = controls.target.clone();
@@ -302,7 +369,14 @@ export function createStage(container) {
       controls.update();
     };
 
-    fitShadows(box, center);
+    fitShadows(box);
+    if (!animateCamera) {
+      dropJobs((job) => job.name === 'camera');
+      apply(1);
+      controls.minDistance = endMin;
+      controls.maxDistance = endMax;
+      return;
+    }
     animate('camera', 500, (t) => {
       apply(t);
       if (t >= 1) {
@@ -312,18 +386,101 @@ export function createStage(container) {
     });
   }
 
-  function fitShadows(box, center) {
+  function fitDistance(box, center, theta, phi) {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const bounds = innerBounds(width, height);
+    const corners = boxCorners(box);
+    const savedPos = camera.position.clone();
+    const savedQuat = camera.quaternion.clone();
+    const view = new THREE.Vector3();
+    const place = new THREE.Vector3();
+
+    const inside = (radius) => {
+      place.setFromSphericalCoords(radius, phi, theta);
+      camera.position.copy(center).add(place);
+      camera.lookAt(center);
+      camera.updateMatrixWorld(true);
+      for (const corner of corners) {
+        view.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+        if (view.z > -camera.near) return false;
+        view.applyMatrix4(camera.projectionMatrix);
+        const x = (view.x * 0.5 + 0.5) * width;
+        const y = (-view.y * 0.5 + 0.5) * height;
+        if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return false;
+      }
+      return true;
+    };
+
+    let lo = 0.35;
+    let hi = 2;
+    let steps = 0;
+    while (!inside(hi) && hi < 500 && steps < 14) {
+      hi *= 2;
+      steps += 1;
+    }
+    if (inside(hi)) {
+      for (let i = 0; i < 20; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (inside(mid)) hi = mid;
+        else lo = mid;
+      }
+    }
+    camera.position.copy(savedPos);
+    camera.quaternion.copy(savedQuat);
+    camera.updateMatrixWorld(true);
+    return hi;
+  }
+
+  function innerBounds(width, height) {
+    const left = Math.min(insets.left, width - 1);
+    const top = Math.min(insets.top, height - 1);
+    const right = Math.max(left + 1, width - insets.right);
+    const bottom = Math.max(top + 1, height - insets.bottom);
+    const mx = (right - left) * 0.06;
+    const my = (bottom - top) * 0.06;
+    return { left: left + mx, top: top + my, right: right - mx, bottom: bottom - my };
+  }
+
+  function fitShadows(box) {
+    const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
-    const span = Math.max(size.x, size.y, size.z, 2) * 0.9 + 1.5;
+    const reach = Math.max(size.length(), 1);
     sun.target.position.copy(center);
-    sun.position.set(center.x - span * 0.9, center.y + span * 1.5, center.z - span * 0.7);
+    sun.position.copy(center).addScaledVector(SUN_OFFSET, (reach * 2 + 12) / SUN_OFFSET.length());
+    sun.updateMatrixWorld();
+    sun.target.updateMatrixWorld();
+
     const cam = sun.shadow.camera;
-    cam.left = -span;
-    cam.right = span;
-    cam.top = span;
-    cam.bottom = -span;
-    cam.near = 0.2;
-    cam.far = span * 6;
+    cam.position.copy(sun.position);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(sun.target.position);
+    cam.updateMatrixWorld();
+
+    const corners = boxCorners(box);
+    const view = new THREE.Vector3();
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const corner of corners) {
+      view.copy(corner).applyMatrix4(cam.matrixWorldInverse);
+      minX = Math.min(minX, view.x);
+      maxX = Math.max(maxX, view.x);
+      minY = Math.min(minY, view.y);
+      maxY = Math.max(maxY, view.y);
+      minZ = Math.min(minZ, view.z);
+      maxZ = Math.max(maxZ, view.z);
+    }
+    const pad = Math.max(0.55, size.y * 0.85, reach * 0.04);
+    cam.left = minX - pad;
+    cam.right = maxX + pad;
+    cam.bottom = minY - pad;
+    cam.top = maxY + pad;
+    cam.near = Math.max(0.1, -maxZ - pad);
+    cam.far = Math.max(cam.near + 1, -minZ + pad);
     cam.updateProjectionMatrix();
   }
 
@@ -355,7 +512,21 @@ export function createStage(container) {
     labelRoot.remove();
   }
 
-  return { setView, dispose };
+  return { setView, setInsets, dispose };
+}
+
+function boxCorners(box) {
+  const { min, max } = box;
+  return [
+    new THREE.Vector3(min.x, min.y, min.z),
+    new THREE.Vector3(min.x, min.y, max.z),
+    new THREE.Vector3(min.x, max.y, min.z),
+    new THREE.Vector3(min.x, max.y, max.z),
+    new THREE.Vector3(max.x, min.y, min.z),
+    new THREE.Vector3(max.x, min.y, max.z),
+    new THREE.Vector3(max.x, max.y, min.z),
+    new THREE.Vector3(max.x, max.y, max.z),
+  ];
 }
 
 /**
