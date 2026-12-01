@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>坪ミニチュア</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="stage"></div>
+  <header class="mast">
+    <h1>坪ミニチュア</h1>
+    <p>1坪と1㎡を、人と並べて。</p>
+  </header>
+  <aside class="panel" id="panel">
+    <button type="button" class="sheet-handle" id="sheet-handle" aria-expanded="true" aria-controls="panel-body">
+      <span class="sheet-handle__bar" aria-hidden="true"></span>
+      <span class="visually-hidden" id="sheet-handle-label">パネルを畳む</span>
+    </button>
+    <div class="panel__body" id="panel-body">
+      <div class="segment" role="group" aria-label="モード">
+        <button type="button" id="mode-compare" aria-pressed="true">広さくらべ</button>
+        <button type="button" id="mode-home" aria-pressed="false">住まい</button>
+      </div>
+
+      <section id="compare-section">
+        <div class="area-row">
+          <div class="area-field">
+            <label for="area-value">面積</label>
+            <input id="area-value" type="number" inputmode="decimal" min="0.5" max="300" step="0.1" value="10" autocomplete="off">
+          </div>
+          <div class="segment segment--unit" role="group" aria-label="単位">
+            <button type="button" id="unit-m2" aria-pressed="false">㎡</button>
+            <button type="button" id="unit-tsubo" aria-pressed="true">坪</button>
+          </div>
+        </div>
+        <dl class="conv">
+          <div><dt>㎡</dt><dd id="conv-m2"></dd></div>
+          <div><dt>坪</dt><dd id="conv-tsubo" class="conv__tsubo"></dd></div>
+          <div><dt>畳</dt><dd id="conv-jo"></dd></div>
+        </dl>
+      </section>
+
+      <section id="home-section" hidden>
+        <div id="housing-list" class="housing-list" role="group" aria-label="住まい"></div>
+        <button type="button" id="grid-toggle" class="toggle" aria-pressed="true">
+          <span>1坪グリッド</span>
+          <span class="toggle__track" aria-hidden="true"><span class="toggle__knob"></span></span>
+        </button>
+      </section>
+
+      <section aria-labelledby="figures-label">
+        <h2 class="section-label" id="figures-label">くらべる相手</h2>
+        <div id="figure-list" class="figure-list"></div>
+        <div id="preset-list" class="preset-list" role="group" aria-label="組み合わせ"></div>
+      </section>
+    </div>
+  </aside>
+  <script type="importmap">
+  {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+  </script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
