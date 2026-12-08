@@ -49,7 +49,7 @@ const lift = (rgb, t) => rgb.map((v) => Math.round(v + (255 - v) * t));
 
 /**
  * Rows of palette letters -> RGBA pixels with the finishing pass: a 1px dark outline (lighter where the
- * sprite faces the light, top and left), a rim light on pixels under a top outline and a darker lower edge.
+ * sprite faces the light: on top, and the same on left and right), a rim light under a top outline, a darker lower edge.
  * The result is padded to w x h and centred; the outline adds 1px left, right and top.
  */
 function bake(rows, pal, w, h) {
@@ -70,10 +70,11 @@ function bake(rows, pal, w, h) {
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (at(x, y)) continue;
-      // [dx, dy, true when the neighbour lies below / right, i.e. this outline pixel faces the light]
-      for (const [dx, dy, lit] of [[0, 1, true], [1, 0, true], [-1, 0, false], [0, -1, false]]) {
+      // [dx, dy, darkening]: lightest on top (facing the light), the same on both sides (so a mirrored frame
+      // matches), darkest underneath
+      for (const [dx, dy, k] of [[0, 1, 0.58], [1, 0, 0.44], [-1, 0, 0.44], [0, -1, 0.34]]) {
         if (filled(x + dx, y + dy)) {
-          out.push([x, y, shade(at(x + dx, y + dy), lit ? 0.58 : 0.34)]);
+          out.push([x, y, shade(at(x + dx, y + dy), k)]);
           break;
         }
       }
@@ -140,14 +141,16 @@ function bakeSubject(subject, variant) {
 
 // ---- live figures ---------------------------------------------------------------------------------
 
-/** @typedef {{ group: THREE.Group, plane: THREE.Mesh, geometry: THREE.BufferGeometry, uv: THREE.BufferAttribute, tiles: Record<string, {x:number,y:number,w:number,h:number}>, phase: number, key: number }} Live */
+/** @typedef {{ group: THREE.Group, plane: THREE.Mesh, geometry: THREE.BufferGeometry, uv: THREE.BufferAttribute, tiles: Record<string, {x:number,y:number,w:number,h:number}>, phase: number, key: number, view: number }} Live */
 /** @type {Set<Live>} */
 const live = new Set();
 const _dir = new THREE.Vector3();
 const TAU = Math.PI * 2;
-/** Front within this angle off the facing, back beyond BACK_FROM, side between. */
-const FRONT_TO = THREE.MathUtils.degToRad(55);
-const BACK_FROM = THREE.MathUtils.degToRad(125);
+/** Five drawn views in 45° steps off the figure's facing; the turned ones are mirrored for the other side. */
+const VIEW_NAMES = ['front', 'q', 'side', 'bq', 'back'];
+const BLINK_NAMES = { front: 'frontBlink', q: 'qBlink', side: 'sideBlink' };
+const STEP = Math.PI / 4;
+const HYSTERESIS = 0.055; // of a step (≈2.5°)
 const BLINK_EVERY = 3.6;
 const BLINK_FOR = 0.16;
 
@@ -194,15 +197,18 @@ export function updateFigures(camera, time, still) {
     let rel = (yaw - facing) % TAU;
     if (rel > Math.PI) rel -= TAU;
     else if (rel < -Math.PI) rel += TAU;
-    const abs = Math.abs(rel);
-    const view = abs < FRONT_TO ? 0 : abs > BACK_FROM ? 1 : 2;
-    const shut = !still && view !== 1 && (time + f.phase) % BLINK_EVERY < BLINK_FOR ? 1 : 0;
-    // A figure faces +Z; seen from its +X side it looks to screen-left, so mirror the right-facing side sprite.
-    const mirror = view === 2 && rel > 0 ? 1 : 0;
+    // nearest 45° view, but keep the current one until the angle is ~2.5° past the boundary (no flicker)
+    const pos = Math.abs(rel) / STEP;
+    const view = f.view >= 0 && Math.abs(pos - f.view) < 0.5 + HYSTERESIS ? f.view : Math.min(4, Math.round(pos));
+    f.view = view;
+    const name = VIEW_NAMES[view];
+    const shut = !still && BLINK_NAMES[name] && (time + f.phase) % BLINK_EVERY < BLINK_FOR ? 1 : 0;
+    // A figure faces +Z; seen from its +X side it looks to screen-left, so mirror the right-facing turned sprites.
+    const mirror = view > 0 && view < 4 && rel > 0 ? 1 : 0;
     const key = view * 4 + shut * 2 + mirror;
     if (key === f.key) continue;
     f.key = key;
-    setFrame(f, view === 0 ? (shut ? 'frontBlink' : 'front') : view === 1 ? 'back' : shut ? 'sideBlink' : 'side', mirror === 1);
+    setFrame(f, shut ? BLINK_NAMES[name] : name, mirror === 1);
   }
 }
 
@@ -255,7 +261,7 @@ export function createFigure(id, variant = 0) {
   group.userData.subjectId = id;
 
   /** @type {Live} */
-  const record = { group, plane, geometry, uv, tiles: entry.tiles, phase: (id.length * 1.37 + live.size * 0.73) % BLINK_EVERY, key: -1 };
+  const record = { group, plane, geometry, uv, tiles: entry.tiles, phase: (id.length * 1.37 + live.size * 0.73) % BLINK_EVERY, key: -1, view: -1 };
   setFrame(record, 'front', false);
   record.key = 0;
   live.add(record);

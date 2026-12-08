@@ -97,7 +97,7 @@ export class Cv {
       if (!rows[y]) rows[y] = '';
       if (!c) { rows[y] += '.'; return rows; }
       let ch = pal.get(c);
-      if (!ch) { ch = POOL[pal.size]; pal.set(c, ch); }
+      if (!ch) { ch = POOL[pal.size] ?? String.fromCharCode(0xc0 + pal.size); pal.set(c, ch); }
       rows[y] += ch;
       return rows;
     }, []);
