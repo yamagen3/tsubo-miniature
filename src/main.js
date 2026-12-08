@@ -228,6 +228,10 @@ function boot() {
       land.textContent = `敷地 ${formatArea(housing.landM2)}`;
       meta.append(land);
     }
+    const note = document.createElement('span');
+    note.className = 'housing__note';
+    note.textContent = housing.note;
+    meta.append(note);
     button.append(label, meta);
     button.addEventListener('click', () => commit({ housingId: housing.id }));
     housingList.append(button);

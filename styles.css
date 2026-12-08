@@ -74,6 +74,23 @@ button {
   pointer-events: none;
 }
 
+.stage-label--minor {
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  box-shadow: 0 1px 4px rgba(43, 43, 43, 0.12);
+}
+
+/* The stage adds this when its inset-free width is too narrow for every room label. */
+.stage-labels--narrow .stage-label {
+  font-size: 11px;
+  padding: 2px 7px;
+}
+
+.stage-labels--narrow .stage-label--minor {
+  display: none;
+}
+
 .stage-label__tsubo {
   color: var(--accent);
   font-weight: 700;
@@ -273,6 +290,12 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.housing__note {
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: normal;
+}
+
 .housing[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -439,6 +462,15 @@ button {
 
   .mast h1 {
     font-size: 18px;
+  }
+
+  .stage-label {
+    font-size: 11px;
+    padding: 2px 7px;
+  }
+
+  .stage-label--minor {
+    display: none;
   }
 
   .panel {

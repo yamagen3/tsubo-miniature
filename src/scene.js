@@ -1,35 +1,26 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { createFigure } from './figures.js';
-import {
-  TSUBO_M2,
-  TSUBO_SIDE,
-  describeArea,
-  formatArea,
-  HOUSING,
-  housingFloorAreaM2,
-  subjectById,
-} from './data.js';
+import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { TSUBO_M2, TSUBO_SIDE, describeArea, formatArea, HOUSING } from './data.js';
 import { packFigures, rowCenters, rowInFront } from './layout.js';
+import { ROOM_KINDS, buildHome, placeHomeFigures, setGrid } from './home.js';
+import { arrangeLabels as layoutLabels } from './labels.js';
+import {
+  PLATE_TOP,
+  PLATE_Y,
+  boldTsubo,
+  disposeOwned,
+  footprints,
+  makeLabel,
+  roundedPlate,
+  syncSlots,
+} from './parts.js';
 
 const BG = 0xf4f1ec;
 const PLATE_GAP = 0.6;
-const PLATE_H = 0.08;
-const PLATE_Y = PLATE_H / 2;
-const PLATE_TOP = PLATE_H;
-const FLOOR_THICK = 0.04;
-const FLOOR_LIFT = 0.002;
-const FLOOR_TOP = FLOOR_LIFT + FLOOR_THICK;
-const WALL_H = 0.9;
-const WALL_T = 0.1;
-const ROOM_INSET = WALL_T / 2;
-const EXPLODE_Y = 3.2;
-const SLAB_H = 0.3;
-const SLAB_MARGIN = 0.18;
 const LABEL_EDGE_PX = 18;
-const ROOM_TINTS = [0xefe6d8, 0xf6efe2, 0xe7efe6, 0xf3e6e1, 0xe9e6f3, 0xf4f0e4, 0xe5eef2];
+/** Below this inset-free stage width, labels go compact and minor room labels hide. */
+const NARROW_STAGE_PX = 480;
 
 /** Near plane syncDepth writes for a camera-to-target radius. */
 function nearForRadius(radius) {
@@ -130,6 +121,8 @@ export function createStage(container) {
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** Content box the camera was fit to. Resize and insets reuse it so a mid-tween measure cannot shrink the frame. */
   let framedBox = /** @type {THREE.Box3 | null} */ (null);
+  /** Camera pose the last frameContent aimed for; arrangeLabels lays labels out for it. */
+  let labelPose = /** @type {{ center: THREE.Vector3, dist: number, phi: number, theta: number } | null} */ (null);
   const _size = new THREE.Vector3();
   let viewW = 0;
   let viewH = 0;
@@ -153,6 +146,7 @@ export function createStage(container) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     labelRenderer.setSize(width, height);
+    labelRoot.classList.toggle('stage-labels--narrow', width - insets.left - insets.right < NARROW_STAGE_PX);
     return true;
   }
 
@@ -292,6 +286,10 @@ export function createStage(container) {
     renderNow();
   }
   raf = requestAnimationFrame(tick);
+  // Label widths change once the web font arrives.
+  document.fonts?.ready.then(() => {
+    if (!disposed) arrangeLabels();
+  });
 
   function setView(view) {
     const figures = view.figures ?? [];
@@ -398,6 +396,9 @@ export function createStage(container) {
     if (state.framed && offset.lengthSq() > 1e-6) startRadius = offset.length();
     state.framed = true;
 
+    labelPose = { center: center.clone(), dist, phi, theta };
+    arrangeLabels();
+
     const startTarget = controls.target.clone();
     const endMin = Math.max(0.45, dist * 0.3);
     const endMax = Math.max(dist * 5, 14);
@@ -425,6 +426,22 @@ export function createStage(container) {
         controls.maxDistance = endMax;
       }
     });
+  }
+
+  /** Lays the room labels out for the pose the camera is heading to (labels.js). */
+  function arrangeLabels() {
+    if (!state.home || !labelPose) return;
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width < 1 || height < 1) return;
+    const probe = camera.clone();
+    probe.position
+      .copy(labelPose.center)
+      .add(new THREE.Vector3().setFromSphericalCoords(labelPose.dist, labelPose.phi, labelPose.theta));
+    probe.lookAt(labelPose.center);
+    probe.updateMatrixWorld(true);
+    content.updateMatrixWorld(true);
+    layoutLabels(state.home.group, labelRoot, probe, { width, height }, visibleArea(width, height));
   }
 
   function fitDistance(box, center, theta, phi) {
@@ -479,11 +496,17 @@ export function createStage(container) {
     return Math.min(span * 0.25, Math.max(LABEL_EDGE_PX, span * 0.06));
   }
 
-  function innerBounds(width, height) {
+  /** Stage area outside the UI insets, in px. */
+  function visibleArea(width, height) {
     const left = Math.min(insets.left, width - 1);
     const top = Math.min(insets.top, height - 1);
     const right = Math.max(left + 1, width - insets.right);
     const bottom = Math.max(top + 1, height - insets.bottom);
+    return { left, top, right, bottom };
+  }
+
+  function innerBounds(width, height) {
+    const { left, top, right, bottom } = visibleArea(width, height);
     const mx = edgeMargin(right - left);
     const my = edgeMargin(bottom - top);
     return { left: left + mx, top: top + my, right: right - mx, bottom: bottom - my };
@@ -577,18 +600,9 @@ function boxCorners(box) {
 }
 
 /**
- * @typedef {{ kind: 'm2' | 'tsubo' | 'custom', area: number, mesh: THREE.Mesh, label: CSS2DObject, slots: Slot[] }} Plate
- * @typedef {{ id: string, group: THREE.Group }} Slot
- * @typedef {{
- *   housingId: string,
- *   group: THREE.Group,
- *   floors: { group: THREE.Group, floor: import('./data.js').Floor, grid: THREE.Group | null }[],
- *   showGrid: boolean | null,
- *   slots: Slot[],
- *   packRect: { w: number, d: number },
- *   packOrigin: { x: number, y: number, z: number },
- *   frontZ: number,
- * }} Home
+ * @typedef {import('./parts.js').Slot} Slot
+ * @typedef {import('./home.js').Home} Home
+ * @typedef {{ kind: 'm2' | 'tsubo' | 'custom', area: number, side: number, mesh: THREE.Mesh, label: import('three/addons/renderers/CSS2DRenderer.js').CSS2DObject, slots: Slot[] }} Plate
  */
 
 function createMaterials() {
@@ -603,14 +617,18 @@ function createMaterials() {
     slab: standard(0xc5c3bd),
     ground: new THREE.ShadowMaterial({ opacity: 0.28 }),
     grid: standard(0xd9765f, { transparent: true, opacity: 0.55, depthWrite: false }),
-    rooms: ROOM_TINTS.map((color) => standard(color)),
+    balcony: standard(0xd6d3cd),
+    rail: standard(0xeceae6),
+    rooms: Object.fromEntries(
+      Object.entries(ROOM_KINDS).map(([kind, spec]) => [kind, standard(spec.color)]),
+    ),
   };
 }
 
 function disposeMaterials(mats) {
   for (const value of Object.values(mats)) {
-    if (Array.isArray(value)) value.forEach((material) => material.dispose());
-    else value.dispose();
+    if (value.isMaterial) value.dispose();
+    else Object.values(value).forEach((material) => material.dispose());
   }
 }
 
@@ -631,33 +649,11 @@ function buildPlates(content, mats) {
   });
 }
 
-function makeLabel(html) {
-  const el = document.createElement('div');
-  el.className = 'stage-label';
-  el.innerHTML = html;
-  return new CSS2DObject(el);
-}
-
-function makeTextLabel(text) {
-  const el = document.createElement('div');
-  el.className = 'stage-label';
-  el.textContent = text;
-  return new CSS2DObject(el);
-}
-
 function compareLabel(kind, m2) {
   const area = describeArea(m2);
   if (kind === 'm2') return `1㎡ · <b class="stage-label__tsubo">${area.tsubo.toFixed(2)}</b>坪`;
   if (kind === 'tsubo') return `<b class="stage-label__tsubo">1</b>坪 · ${area.m2.toFixed(2)}㎡`;
   return `指定 · ${boldTsubo(formatArea(m2))}`;
-}
-
-function metricLabel(prefix, m2) {
-  return `${prefix} ${boldTsubo(formatArea(m2))}`;
-}
-
-function boldTsubo(formatted) {
-  return formatted.replace(/([0-9]+(?:\.[0-9]+)?)坪$/, '<b class="stage-label__tsubo">$1</b>坪');
 }
 
 function sideOf(areaM2) {
@@ -726,279 +722,11 @@ function overlaps(a, b) {
   return a.minX < b.maxX - pad && a.maxX > b.minX + pad && a.minZ < b.maxZ - pad && a.maxZ > b.minZ + pad;
 }
 
-function footprints(ids) {
-  return ids.map((id) => {
-    const subject = subjectById(id);
-    if (!subject) throw new Error(`Unknown figure: ${id}`);
-    return { w: subject.footprint.w, d: subject.footprint.d, h: subject.height };
-  });
-}
-
-function syncSlots(prev, parent, ids, spots, onRemove) {
-  /** @type {Map<string, Slot[]>} */
-  const pool = new Map();
-  for (const slot of prev) {
-    const list = pool.get(slot.id) ?? [];
-    list.push(slot);
-    pool.set(slot.id, list);
-  }
-  /** @type {Slot[]} */
-  const slots = [];
-  /** @type {THREE.Object3D[]} */
-  const born = [];
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    const spot = spots[i];
-    const existing = pool.get(id)?.shift();
-    if (existing) {
-      existing.group.position.set(spot.x, spot.y, spot.z);
-      slots.push(existing);
-      continue;
-    }
-    const group = createFigure(id);
-    group.userData.figure = true;
-    group.traverse((obj) => {
-      if (obj.isMesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-      }
-    });
-    group.position.set(spot.x, spot.y, spot.z);
-    parent.add(group);
-    slots.push({ id, group });
-    born.push(group);
-  }
-  for (const list of pool.values()) {
-    for (const slot of list) {
-      onRemove(slot.group);
-      slot.group.removeFromParent();
-    }
-  }
-  return { slots, born };
-}
-
 function moveSlots(slots, spots) {
   for (let i = 0; i < slots.length; i++) {
     const spot = spots[i];
     slots[i].group.position.set(spot.x, spot.y, spot.z);
   }
-}
-
-function buildHome(housing, mats) {
-  const group = new THREE.Group();
-  const floor1 = housing.floors[0];
-  let floorY = 0;
-  let frontZ = floor1.d / 2;
-
-  if (housing.kind === 'house') {
-    const side = Math.sqrt(housing.landM2);
-    const land = new THREE.Mesh(roundedPlate(side), mats.grass);
-    land.position.y = PLATE_Y;
-    land.castShadow = true;
-    land.receiveShadow = true;
-    group.add(land);
-    const landLabel = makeLabel(metricLabel('敷地', housing.landM2));
-    landLabel.position.set(0, 0.42, side / 2 + 0.16);
-    group.add(landLabel);
-    floorY = PLATE_TOP;
-    frontZ = side / 2;
-  } else {
-    const slab = new THREE.Mesh(
-      roundedBox(floor1.w + SLAB_MARGIN * 2, SLAB_H, floor1.d + SLAB_MARGIN * 2),
-      mats.slab,
-    );
-    slab.position.y = SLAB_H / 2;
-    slab.castShadow = true;
-    slab.receiveShadow = true;
-    group.add(slab);
-    floorY = SLAB_H;
-    frontZ = floor1.d / 2 + SLAB_MARGIN;
-  }
-
-  const floors = housing.floors.map((floor, index) => {
-    const y = floorY + (housing.kind === 'house' ? index * EXPLODE_Y : 0);
-    const explodeZ = housing.kind === 'house' ? -index * (floor.d + 0.5) : 0;
-    const floorGroup = buildFloor(floor, y, mats);
-    floorGroup.position.z += explodeZ;
-    group.add(floorGroup);
-    return { group: floorGroup, floor, grid: /** @type {THREE.Group | null} */ (null) };
-  });
-
-  const areaLabel = makeLabel(metricLabel('延床', housingFloorAreaM2(housing)));
-  if (housing.kind === 'house') {
-    areaLabel.position.set(0, floorY + WALL_H + 0.28, floor1.d / 2 + 0.22);
-  } else {
-    areaLabel.position.set(floor1.w / 2 + SLAB_MARGIN, 0, frontZ);
-  }
-  group.add(areaLabel);
-
-  let largest = floor1.rooms[0];
-  for (const room of floor1.rooms) {
-    if (room.w * room.d > largest.w * largest.d) largest = room;
-  }
-  return {
-    housingId: housing.id,
-    group,
-    floors,
-    showGrid: null,
-    slots: [],
-    packRect: {
-      w: Math.max(largest.w - ROOM_INSET * 2, 0.05),
-      d: Math.max(largest.d - ROOM_INSET * 2, 0.05),
-    },
-    packOrigin: {
-      x: -floor1.w / 2 + largest.x + ROOM_INSET,
-      y: floorY + FLOOR_TOP,
-      z: -floor1.d / 2 + largest.z + ROOM_INSET,
-    },
-    frontZ,
-  };
-}
-
-function buildFloor(floor, y, mats) {
-  const group = new THREE.Group();
-  group.position.set(-floor.w / 2, y, -floor.d / 2);
-  floor.rooms.forEach((room, index) => {
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(room.w, FLOOR_THICK, room.d),
-      mats.rooms[index % mats.rooms.length],
-    );
-    slab.position.set(room.x + room.w / 2, FLOOR_LIFT + FLOOR_THICK / 2, room.z + room.d / 2);
-    slab.castShadow = true;
-    slab.receiveShadow = true;
-    group.add(slab);
-    const label = makeTextLabel(room.name);
-    label.position.set(room.x + room.w / 2, FLOOR_TOP + 0.16, room.z + room.d * 0.78);
-    group.add(label);
-  });
-  for (const edge of wallEdges(floor.rooms)) group.add(wallMesh(edge, mats.wall));
-  return group;
-}
-
-function wallEdges(rooms) {
-  /** @type {Map<string, { axis: 'h' | 'v', fixed: number, ranges: number[][] }>} */
-  const groups = new Map();
-  const add = (axis, fixed, a, b) => {
-    const start = Math.min(a, b);
-    const end = Math.max(a, b);
-    const key = `${axis}|${Math.round(fixed * 1000)}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = { axis, fixed, ranges: [] };
-      groups.set(key, group);
-    }
-    group.ranges.push([start, end]);
-  };
-  for (const room of rooms) {
-    add('h', room.z, room.x, room.x + room.w);
-    add('h', room.z + room.d, room.x, room.x + room.w);
-    add('v', room.x, room.z, room.z + room.d);
-    add('v', room.x + room.w, room.z, room.z + room.d);
-  }
-  /** @type {{ axis: 'h' | 'v', fixed: number, start: number, end: number }[]} */
-  const edges = [];
-  for (const group of groups.values()) {
-    const ranges = group.ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    let [start, end] = ranges[0];
-    for (let i = 1; i < ranges.length; i++) {
-      const [nextStart, nextEnd] = ranges[i];
-      if (nextStart <= end + 1e-3) end = Math.max(end, nextEnd);
-      else {
-        edges.push({ axis: group.axis, fixed: group.fixed, start, end });
-        start = nextStart;
-        end = nextEnd;
-      }
-    }
-    edges.push({ axis: group.axis, fixed: group.fixed, start, end });
-  }
-  return edges;
-}
-
-function wallMesh(edge, material) {
-  const y = FLOOR_TOP + WALL_H / 2;
-  let width;
-  let depth;
-  let x;
-  let z;
-  if (edge.axis === 'h') {
-    width = edge.end - edge.start + WALL_T;
-    depth = WALL_T;
-    x = (edge.start + edge.end) / 2;
-    z = edge.fixed;
-  } else {
-    const trim = WALL_T / 2 + 0.001;
-    width = WALL_T;
-    depth = Math.max(edge.end - edge.start - trim * 2, 0.02);
-    x = edge.fixed;
-    z = (edge.start + edge.end) / 2;
-  }
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, WALL_H, depth), material);
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
-}
-
-function setGrid(home, on, material) {
-  for (const floor of home.floors) {
-    if (floor.grid) {
-      disposeOwned(floor.grid);
-      floor.grid.removeFromParent();
-      floor.grid = null;
-    }
-    if (!on) continue;
-    floor.grid = buildGrid(floor.floor, material);
-    floor.group.add(floor.grid);
-  }
-}
-
-function buildGrid(floor, material) {
-  const group = new THREE.Group();
-  const y = FLOOR_TOP + 0.01;
-  for (let x = TSUBO_SIDE; x < floor.w - 1e-3; x += TSUBO_SIDE) {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.004, floor.d), material);
-    line.position.set(x, y, floor.d / 2);
-    group.add(line);
-  }
-  for (let z = TSUBO_SIDE; z < floor.d - 1e-3; z += TSUBO_SIDE) {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(floor.w, 0.004, 0.028), material);
-    line.position.set(floor.w / 2, y + 0.001, z);
-    group.add(line);
-  }
-  return group;
-}
-
-function placeHomeFigures(home, ids, onRemove) {
-  const list = footprints(ids);
-  const packed = packFigures(list, home.packRect);
-  const spots = new Array(ids.length);
-  for (const spot of packed.placed) {
-    spots[spot.index] = {
-      x: home.packOrigin.x + spot.x,
-      y: home.packOrigin.y,
-      z: home.packOrigin.z + spot.z,
-    };
-  }
-  if (packed.overflow.length) {
-    const items = packed.overflow.map((spot) => list[spot.index]);
-    const row = rowInFront(items, 0, home.frontZ);
-    packed.overflow.forEach((spot, index) => {
-      spots[spot.index] = { x: row[index].x, y: 0, z: row[index].z };
-    });
-  }
-  const synced = syncSlots(home.slots, home.group, ids, spots, onRemove);
-  home.slots = synced.slots;
-  return synced.born;
-}
-
-function roundedPlate(side) {
-  const visual = Math.max(side, 0.02);
-  return roundedBox(visual, PLATE_H, visual);
-}
-
-function roundedBox(width, height, depth) {
-  const radius = Math.min(0.03, width / 2 - 0.001, height / 2 - 0.001, depth / 2 - 0.001);
-  return new RoundedBoxGeometry(width, height, depth, 3, Math.max(radius, 0.001));
 }
 
 function resizePlate(mesh, side) {
@@ -1008,19 +736,6 @@ function resizePlate(mesh, side) {
   mesh.geometry.dispose();
   mesh.geometry = roundedPlate(side);
   mesh.userData.visualSide = visual;
-}
-
-function disposeOwned(root) {
-  /** @type {Set<THREE.BufferGeometry>} */
-  const geometries = new Set();
-  const walk = (obj) => {
-    if (obj !== root && obj.userData.figure) return;
-    if (obj.geometry) geometries.add(obj.geometry);
-    if (obj.element?.remove) obj.element.remove();
-    for (const child of obj.children) walk(child);
-  };
-  walk(root);
-  for (const geometry of geometries) geometry.dispose();
 }
 
 function sameList(a, b) {
