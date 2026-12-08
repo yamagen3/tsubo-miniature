@@ -8,12 +8,13 @@ const SEARCH_BUDGET = 5000;
 
 /**
  * @typedef {{ left: number, top: number, right: number, bottom: number }} Rect
- * @typedef {{ spot: THREE.Vector3, rect: Rect, base: number }} Candidate
+ * @typedef {{ spot: THREE.Vector3, center: THREE.Vector2, rect: Rect, base: number }} Candidate
  */
 
 /**
  * Moves each room label (a CSS2DObject with userData.spots) to one of its candidate spots,
- * as seen from `camera`. Labels without spots (area labels) stay put and act as obstacles.
+ * as seen from `camera`. A label may also list userData.centers, pill anchorings to try at each
+ * spot (CSS2DObject.center). Labels without spots (area labels) stay put and act as obstacles.
  *
  * Labels go in priority order: normal before minor, larger rooms first. A backtracking search
  * takes the first layout, in that order and each label's spot order, where no two visible
@@ -46,14 +47,15 @@ export function arrangeLabels(root, labelRoot, camera, view, bounds) {
   }
 
   const point = new THREE.Vector3();
-  const rectAt = (obj, local) => {
+  const rectAt = (obj, local, center = obj.center) => {
     const size = sizes.get(obj);
     point.copy(local).applyMatrix4(obj.parent.matrixWorld).project(camera);
     const x = (point.x * 0.5 + 0.5) * view.width;
     const y = (-point.y * 0.5 + 0.5) * view.height;
-    const halfW = size.w / 2 + LABEL_GAP_PX;
-    const halfH = size.h / 2 + LABEL_GAP_PX;
-    return { left: x - halfW, right: x + halfW, top: y - halfH, bottom: y + halfH };
+    // CSS2DObject.center is where the anchor falls on the pill, as a fraction of its size.
+    const left = x - size.w * center.x - LABEL_GAP_PX;
+    const top = y - size.h * center.y - LABEL_GAP_PX;
+    return { left, right: left + size.w + LABEL_GAP_PX * 2, top, bottom: top + size.h + LABEL_GAP_PX * 2 };
   };
 
   // A width of 0 means CSS hides the label at this stage size.
@@ -63,16 +65,22 @@ export function arrangeLabels(root, labelRoot, camera, view, bounds) {
     .sort((a, b) => Number(a.userData.minor) - Number(b.userData.minor) || b.userData.area - a.userData.area);
   /** @type {Candidate[][]} */
   const candidates = labels.map((obj) =>
-    obj.userData.spots.map((spot) => {
-      const rect = rectAt(obj, spot);
-      let base = outsideArea(rect, bounds);
-      for (const other of obstacles) base += overlapArea(rect, other);
-      return { spot, rect, base };
-    }),
+    obj.userData.spots.flatMap((spot) =>
+      (obj.userData.centers ?? [obj.center]).map((center) => {
+        const rect = rectAt(obj, spot, center);
+        let base = outsideArea(rect, bounds);
+        for (const other of obstacles) base += overlapArea(rect, other);
+        return { spot, center, rect, base };
+      }),
+    ),
   );
 
   const chosen = searchClear(candidates) ?? leastOverlap(candidates);
-  labels.forEach((obj, i) => obj.position.copy(candidates[i][chosen[i]].spot));
+  labels.forEach((obj, i) => {
+    const pick = candidates[i][chosen[i]];
+    obj.position.copy(pick.spot);
+    obj.center.copy(pick.center);
+  });
 }
 
 /**

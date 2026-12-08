@@ -442,6 +442,92 @@ button {
   font-weight: 700;
 }
 
+.eye-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eye-rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eye-room {
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.eye-room[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* First person: what you are seeing and the way back, centred over the stage left of the panel. */
+.eye-bar {
+  position: fixed;
+  z-index: 2;
+  top: max(16px, env(safe-area-inset-top));
+  left: 16px;
+  right: 352px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.eye-bar[hidden] {
+  display: none;
+}
+
+.eye-bar__pill {
+  margin: 0;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px rgba(43, 43, 43, 0.1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.eye-bar__exit {
+  min-height: 36px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(43, 43, 43, 0.12);
+  pointer-events: auto;
+}
+
+body.is-eye .mast {
+  display: none;
+}
+
+body.is-eye #stage canvas {
+  cursor: grab;
+}
+
+body.is-eye #stage canvas:active {
+  cursor: grabbing;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -458,6 +544,22 @@ button {
   .mast {
     left: 12px;
     right: 12px;
+  }
+
+  .eye-bar {
+    top: max(12px, env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    gap: 6px;
+  }
+
+  .eye-bar__pill {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .eye-bar__exit {
+    min-height: 40px;
   }
 
   .mast h1 {
@@ -517,4 +619,134 @@ button {
   .toggle__knob {
     transition: none;
   }
+}
+
+.plan {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.plan__floor {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.plan svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: "Zen Kaku Gothic New", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan__caption {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink-sub);
+}
+
+.plan__wall {
+  stroke: var(--ink);
+  stroke-width: 2.4;
+  stroke-linecap: square;
+}
+
+.plan__wall--ext {
+  stroke-width: 4;
+}
+
+.plan__window {
+  stroke: var(--ink);
+  stroke-width: 0.8;
+}
+
+.plan__leaf {
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+.plan__leaf--entry {
+  stroke-width: 1.8;
+}
+
+.plan__arc {
+  fill: none;
+  stroke: var(--ink-sub);
+  stroke-width: 0.7;
+}
+
+.plan__fixture {
+  fill: #fff;
+  stroke: var(--ink);
+  stroke-width: 0.8;
+}
+
+.plan__fixture--water {
+  fill: #e6f1f5;
+}
+
+.plan__fixture--counter {
+  fill: #f6f3ee;
+}
+
+.plan__hatch,
+.plan__tread {
+  stroke: var(--ink);
+  stroke-width: 0.6;
+}
+
+.plan__stairs {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 0.8;
+}
+
+.plan__arrow,
+.plan__arrow-head {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.plan__arrow-dot {
+  fill: var(--accent);
+}
+
+.plan__down {
+  fill: var(--accent);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+
+.plan__balcony {
+  fill: rgba(214, 211, 205, 0.25);
+  stroke: var(--ink-sub);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.plan__name {
+  fill: var(--ink);
+  font-weight: 700;
+}
+
+.plan__jo {
+  fill: var(--ink);
+}
+
+.plan__minor {
+  fill: var(--ink-sub);
 }

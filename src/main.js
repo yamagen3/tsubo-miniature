@@ -1,6 +1,8 @@
 import { createStage } from './scene.js';
+import { planMarkup } from './plan2d.js';
 import {
   HOUSING,
+  JO_M2,
   SUBJECTS,
   TSUBO_M2,
   describeArea,
@@ -19,7 +21,9 @@ import {
  *   housingId: string,
  *   showTsuboGrid: boolean,
  *   counts: Record<SubjectId, number>,
+ *   eye: import('./data.js').Eye | null,
  * }} AppState
+ * eye: first-person room in 住まい mode; null when looking down at the model.
  */
 
 const PRESETS = [
@@ -54,7 +58,48 @@ export function createState() {
     housingId: 'mansion-2ldk',
     showTsuboGrid: true,
     counts: { adult: 1, child: 0, baby: 0, dog: 0, cat: 0 },
+    eye: null,
   };
+}
+
+/**
+ * Room kinds a person can stand in for the first-person view (DESIGN.md「一人称視点」): every
+ * labelled room except 階段; 廊下 and 収納 have no label. None of the three gets a chip.
+ */
+const EYE_KINDS = new Set(['living', 'kitchen', 'bed', 'wet', 'entry']);
+
+/**
+ * Rooms offered for the first-person view, every floor, in plan order.
+ * @param {import('./data.js').Housing} housing
+ * @returns {{ eye: import('./data.js').Eye, label: string, jo: number }[]}
+ */
+export function eyeRooms(housing) {
+  const multi = housing.floors.length > 1;
+  return housing.floors.flatMap((floor, f) =>
+    floor.rooms.flatMap((room, r) =>
+      EYE_KINDS.has(room.kind)
+        ? [{ eye: { floor: f, room: r }, label: multi ? `${f + 1}F ${room.name}` : room.name, jo: (room.w * room.d) / JO_M2 }]
+        : [],
+    ),
+  );
+}
+
+/**
+ * The first-person room to start in: the largest offered room on the ground floor.
+ * @param {import('./data.js').Housing} housing
+ * @returns {import('./data.js').Eye | null}
+ */
+export function defaultEye(housing) {
+  let best = null;
+  for (const item of eyeRooms(housing)) {
+    if (item.eye.floor === 0 && (!best || item.jo > best.jo)) best = item;
+  }
+  return best ? best.eye : null;
+}
+
+/** @param {import('./data.js').Eye | null} a @param {import('./data.js').Eye | null} b */
+function sameEye(a, b) {
+  return a === b || (a !== null && b !== null && a.floor === b.floor && a.room === b.room);
 }
 
 /**
@@ -90,6 +135,7 @@ export function toView(state) {
       housingId: state.housingId,
       figures,
       showTsuboGrid: state.showTsuboGrid,
+      eye: state.eye,
     };
   }
   return {
@@ -210,6 +256,78 @@ function boot() {
     throw new Error('missing panel controls');
   }
 
+  const planSection = document.createElement('section');
+  planSection.setAttribute('aria-labelledby', 'plan-label');
+  const planHeading = document.createElement('h2');
+  planHeading.className = 'section-label';
+  planHeading.id = 'plan-label';
+  planHeading.textContent = '間取り図';
+  const planBox = document.createElement('div');
+  planSection.append(planHeading, planBox);
+
+  // 一人称で見る: an on/off toggle (largest 1F room) and one chip per room to stand in.
+  const eyeSection = document.createElement('section');
+  eyeSection.className = 'eye-section';
+  eyeSection.setAttribute('aria-labelledby', 'eye-label');
+  const eyeToggle = document.createElement('button');
+  eyeToggle.type = 'button';
+  eyeToggle.className = 'toggle';
+  eyeToggle.id = 'eye-toggle';
+  const eyeToggleText = document.createElement('span');
+  eyeToggleText.id = 'eye-label';
+  eyeToggleText.textContent = '一人称で見る';
+  const eyeTrack = document.createElement('span');
+  eyeTrack.className = 'toggle__track';
+  eyeTrack.setAttribute('aria-hidden', 'true');
+  const eyeKnob = document.createElement('span');
+  eyeKnob.className = 'toggle__knob';
+  eyeTrack.append(eyeKnob);
+  eyeToggle.append(eyeToggleText, eyeTrack);
+  const eyeRoomList = document.createElement('div');
+  eyeRoomList.className = 'eye-rooms';
+  eyeRoomList.setAttribute('role', 'group');
+  eyeRoomList.setAttribute('aria-label', '立つ部屋');
+  eyeSection.append(eyeToggle, eyeRoomList);
+  homeSection.append(eyeSection, planSection);
+
+  // Top bar while in first person: what you are seeing, and the way back.
+  const eyeBar = document.createElement('div');
+  eyeBar.className = 'eye-bar';
+  eyeBar.hidden = true;
+  const eyePill = document.createElement('p');
+  eyePill.className = 'eye-bar__pill';
+  eyePill.setAttribute('role', 'status');
+  const eyeExit = document.createElement('button');
+  eyeExit.type = 'button';
+  eyeExit.className = 'eye-bar__exit';
+  eyeExit.textContent = '見下ろしに戻る';
+  eyeBar.append(eyePill, eyeExit);
+  document.body.append(eyeBar);
+
+  eyeToggle.addEventListener('click', () => {
+    if (state.eye) {
+      commit({ eye: null });
+      return;
+    }
+    const housing = HOUSING.find((item) => item.id === state.housingId);
+    if (housing) commit({ eye: defaultEye(housing) });
+  });
+  eyeRoomList.addEventListener('click', (event) => {
+    const chip = event.target instanceof Element ? event.target.closest('.eye-room') : null;
+    if (!(chip instanceof HTMLButtonElement)) return;
+    commit({ eye: { floor: Number(chip.dataset.floor), room: Number(chip.dataset.room) } });
+  });
+  /** Back to the dollhouse; focus that sat in the (now hidden) eye bar moves to the toggle. */
+  function exitEye() {
+    const refocus = eyeBar.contains(document.activeElement);
+    commit({ eye: null });
+    if (refocus) eyeToggle.focus({ preventScroll: true });
+  }
+  eyeExit.addEventListener('click', exitEye);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.eye) exitEye();
+  });
+
   for (const housing of HOUSING) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -325,13 +443,21 @@ function boot() {
   });
 
   let sheetOpen = true;
-  sheetHandle.addEventListener('click', () => {
-    sheetOpen = !sheetOpen;
+  /** The sheet was folded by entering first person, so leaving it opens the sheet again. */
+  let sheetFoldedForEye = false;
+  /** @param {boolean} open */
+  function setSheet(open) {
+    sheetOpen = open;
     panel.classList.toggle('is-collapsed', !sheetOpen);
     sheetHandle.setAttribute('aria-expanded', String(sheetOpen));
     sheetLabel.textContent = sheetOpen ? 'パネルを畳む' : 'パネルを開く';
     syncInsets();
+  }
+  sheetHandle.addEventListener('click', () => {
+    sheetFoldedForEye = false;
+    setSheet(!sheetOpen);
   });
+  const mobileQuery = window.matchMedia('(max-width: 639px)');
   panel.addEventListener('transitionend', (event) => {
     if (event.target !== panel) return;
     syncInsets();
@@ -341,8 +467,7 @@ function boot() {
     const mast = document.querySelector('.mast');
     const panelRect = panel.getBoundingClientRect();
     const top = mast instanceof HTMLElement ? Math.max(0, mast.getBoundingClientRect().bottom) : 0;
-    const mobile = window.matchMedia('(max-width: 639px)').matches;
-    if (mobile) {
+    if (mobileQuery.matches) {
       stage.setInsets({
         top,
         right: 0,
@@ -364,9 +489,30 @@ function boot() {
 
   /** @param {Partial<AppState>} patch @param {{ refreshArea?: boolean }} [options] */
   function commit(patch, options) {
+    const prev = state;
     state = { ...state, ...patch };
+    // First person belongs to one home: leaving 住まい or switching homes ends it.
+    if (state.mode !== 'home' || state.housingId !== prev.housingId) state = { ...state, eye: null };
     paint(options);
+    // paint has shown or hidden the masthead (body.is-eye), which the stage's insets follow. On the
+    // way out they are right before the dollhouse is framed; on the way in the stage ignores them.
+    // On the way out the sheet unfolds first, so the dollhouse is framed once, for the final insets.
+    const entering = !prev.eye && Boolean(state.eye);
+    const leaving = Boolean(prev.eye) && !state.eye;
+    if (leaving && sheetFoldedForEye) {
+      sheetFoldedForEye = false;
+      setSheet(true);
+    } else if (leaving) {
+      syncInsets();
+    }
     stage.setView(toView(state));
+    if (entering) {
+      syncInsets();
+      if (mobileQuery.matches && sheetOpen) {
+        sheetFoldedForEye = true;
+        setSheet(false);
+      }
+    }
   }
 
   /** @param {{ refreshArea?: boolean }} [options] */
@@ -398,6 +544,32 @@ function boot() {
       button.setAttribute('aria-pressed', String(button.dataset.housingId === state.housingId));
     }
     gridToggle.setAttribute('aria-pressed', String(state.showTsuboGrid));
+    const housing = HOUSING.find((item) => item.id === state.housingId);
+    if (!compare && planBox.dataset.housingId !== state.housingId) {
+      planBox.innerHTML = housing ? planMarkup(housing) : '';
+      planBox.dataset.housingId = state.housingId;
+      eyeRoomList.replaceChildren(
+        ...(housing ? eyeRooms(housing) : []).map((item) => {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'eye-room';
+          chip.dataset.floor = String(item.eye.floor);
+          chip.dataset.room = String(item.eye.room);
+          chip.textContent = item.label;
+          return chip;
+        }),
+      );
+    }
+    eyeToggle.setAttribute('aria-pressed', String(state.eye !== null));
+    for (const chip of eyeRoomList.querySelectorAll('.eye-room')) {
+      if (!(chip instanceof HTMLButtonElement)) continue;
+      const here = { floor: Number(chip.dataset.floor), room: Number(chip.dataset.room) };
+      chip.setAttribute('aria-pressed', String(sameEye(here, state.eye)));
+    }
+    const viewing = housing && state.eye ? eyeRooms(housing).find((item) => sameEye(item.eye, state.eye)) : null;
+    eyeBar.hidden = !viewing;
+    document.body.classList.toggle('is-eye', Boolean(viewing));
+    if (viewing) eyePill.textContent = `一人称視点 · ${viewing.label}（${viewing.jo.toFixed(1)}帖） · 目線 1.5m`;
 
     for (const subject of SUBJECTS) {
       const n = state.counts[subject.id] ?? 0;

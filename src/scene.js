@@ -1,23 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { TSUBO_M2, TSUBO_SIDE, describeArea, formatArea, HOUSING } from './data.js';
-import { packFigures, rowCenters, rowInFront } from './layout.js';
-import { ROOM_KINDS, buildHome, placeHomeFigures, setGrid } from './home.js';
+import { ROOM_KINDS, HOUSING } from './data.js';
+import { buildPlates, compareLabel, moveSlots, plateSpecs, resizePlate, sideOf, spotsForSide } from './plates.js';
+import { azimuthQuarter, buildHome, placeHomeFigures, setCutaway, setGrid } from './home.js';
+import { createEyeRig } from './eyecam.js';
+import { easeInOut, easeOutBack } from './ease.js';
 import { arrangeLabels as layoutLabels } from './labels.js';
-import {
-  PLATE_TOP,
-  PLATE_Y,
-  boldTsubo,
-  disposeOwned,
-  footprints,
-  makeLabel,
-  roundedPlate,
-  syncSlots,
-} from './parts.js';
+import { PLATE_Y, disposeOwned, footprints, syncSlots } from './parts.js';
 
 const BG = 0xf4f1ec;
-const PLATE_GAP = 0.6;
 const LABEL_EDGE_PX = 18;
 /** Below this inset-free stage width, labels go compact and minor room labels hide. */
 const NARROW_STAGE_PX = 480;
@@ -30,10 +22,14 @@ function nearForRadius(radius) {
 
 /**
  * Key light, high and to the viewer's front-left of the default azimuth-45 camera
- * (camera on +X/+Z). Shadows fall back-right.
+ * (camera on +X/+Z). Shadows fall back-right. Turns with the camera's azimuth quarter.
  * @type {THREE.Vector3}
  */
 const SUN_OFFSET = new THREE.Vector3(4, 14, 11);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+/** Once the orbit settles this far from the pose the labels were laid out for, they are laid out again. */
+const RELAYOUT_ANGLE = THREE.MathUtils.degToRad(4);
+const RELAYOUT_SCALE = 0.05;
 
 /**
  * @param {HTMLElement} container
@@ -116,6 +112,26 @@ export function createStage(container) {
     figures: /** @type {string[]} */ ([]),
     framed: false,
   };
+  const eyeRig = createEyeRig(renderer, {
+    scene,
+    container,
+    mats,
+    reduced,
+    animate,
+    dropJobs,
+    onEnter() {
+      dropJobs((job) => job.name === 'camera');
+      controls.enabled = false;
+      labelRoot.style.display = 'none';
+      scene.fog.near = 30;
+      scene.fog.far = 90;
+    },
+    onLeave() {
+      controls.enabled = true;
+      labelRoot.style.display = '';
+      syncDepth();
+    },
+  });
 
   /** @type {{ top: number, right: number, bottom: number, left: number }} */
   let insets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -124,6 +140,11 @@ export function createStage(container) {
   /** Camera pose the last frameContent aimed for; arrangeLabels lays labels out for it. */
   let labelPose = /** @type {{ center: THREE.Vector3, dist: number, phi: number, theta: number } | null} */ (null);
   const _size = new THREE.Vector3();
+  const _offset = new THREE.Vector3();
+  const _spherical = new THREE.Spherical();
+  /** SUN_OFFSET turned to the camera's azimuth quarter. */
+  const sunOffset = SUN_OFFSET.clone();
+  let sunQuarter = 0;
   let viewW = 0;
   let viewH = 0;
   let layoutKey = '';
@@ -146,6 +167,7 @@ export function createStage(container) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     labelRenderer.setSize(width, height);
+    eyeRig.setAspect(width / height);
     labelRoot.classList.toggle('stage-labels--narrow', width - insets.left - insets.right < NARROW_STAGE_PX);
     return true;
   }
@@ -157,7 +179,8 @@ export function createStage(container) {
     if (!applyViewport()) return;
     viewW = width;
     viewH = height;
-    refit(false);
+    // First person has no dollhouse frame to fit; leaving it frames the camera afresh.
+    if (!eyeRig.active) refit(false);
   }
 
   /**
@@ -179,7 +202,7 @@ export function createStage(container) {
     if (!applyViewport()) return;
     viewW = width;
     viewH = height;
-    refit(false);
+    if (!eyeRig.active) refit(false);
   }
 
   const observer = new ResizeObserver(resize);
@@ -257,9 +280,49 @@ export function createStage(container) {
     scene.fog.far = Math.max(scene.fog.near + 12, radius * 3.4);
   }
 
+  /**
+   * Turns the sun and the home cutaway to the camera's azimuth quarter, so every side is lit
+   * like the default view. Does work only when the quarter changes.
+   * @returns {boolean} whether the cutaway, and with it the ceiling marker, moved
+   */
+  function followAzimuth(dx, dz) {
+    const quarter = azimuthQuarter(dx, dz);
+    if (quarter !== sunQuarter) {
+      sunQuarter = quarter;
+      sunOffset.copy(SUN_OFFSET).applyAxisAngle(Y_AXIS, (quarter * Math.PI) / 2);
+      if (framedBox) fitShadows(framedBox);
+    }
+    return state.home && !eyeRig.active ? setCutaway(state.home, quarter) : false;
+  }
+
+  /** Whether the camera rests away from the pose the labels were laid out for. */
+  function labelsStale() {
+    if (!state.home || !labelPose || jobs.some((job) => job.name === 'camera')) return false;
+    const pose = _spherical.setFromVector3(_offset.subVectors(camera.position, controls.target));
+    const turn = pose.theta - labelPose.theta;
+    return (
+      Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > RELAYOUT_ANGLE ||
+      Math.abs(pose.phi - labelPose.phi) > RELAYOUT_ANGLE ||
+      Math.abs(pose.radius / labelPose.dist - 1) > RELAYOUT_SCALE ||
+      controls.target.distanceTo(labelPose.center) > pose.radius * RELAYOUT_SCALE
+    );
+  }
+
+  function layoutForCamera() {
+    const pose = _spherical.setFromVector3(_offset.subVectors(camera.position, controls.target));
+    labelPose = { center: controls.target.clone(), dist: pose.radius, phi: pose.phi, theta: pose.theta };
+    arrangeLabels();
+  }
+
   function renderNow() {
-    controls.update();
+    if (eyeRig.active) {
+      renderer.render(scene, eyeRig.camera);
+      return;
+    }
+    const moving = controls.update();
     syncDepth();
+    const moved = followAzimuth(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+    if (moved || (!moving && labelsStale())) layoutForCamera();
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
   }
@@ -316,8 +379,11 @@ export function createStage(container) {
     const housing = HOUSING.find((item) => item.id === view.housingId);
     if (!housing) throw new Error(`Unknown housingId: ${view.housingId}`);
     const gridOn = view.showTsuboGrid === true;
+    const eyeKey = view.eye ? `${view.eye.floor}:${view.eye.room}` : '';
     const sameHouse = state.mode === 'home' && state.home?.housingId === housing.id;
-    if (sameHouse && state.home.showGrid === gridOn && sameList(figures, state.figures)) return;
+    if (sameHouse && state.home.showGrid === gridOn && sameList(figures, state.figures) && eyeKey === eyeRig.key) {
+      return;
+    }
     if (!sameHouse) {
       clearContent();
       state.home = buildHome(housing, mats);
@@ -332,7 +398,17 @@ export function createStage(container) {
     }
     const born = placeHomeFigures(state.home, figures, forgetFigure);
     state.figures = figures.slice();
-    frameContent(measure(), true);
+    if (view.eye) {
+      eyeRig.lookFrom(state.home, view.eye, eyeKey);
+    } else if (eyeRig.active) {
+      eyeRig.leave(state.home);
+      // Back to the default dollhouse pose.
+      state.framed = false;
+      frameContent(measure(), false);
+      eyeRig.fadeIn();
+    } else {
+      frameContent(measure(), true);
+    }
     for (const group of born) popIn(group);
     renderNow();
   }
@@ -396,6 +472,8 @@ export function createStage(container) {
     if (state.framed && offset.lengthSq() > 1e-6) startRadius = offset.length();
     state.framed = true;
 
+    // The tween keeps theta, so the quarter it ends in is the one the labels are laid out for.
+    followAzimuth(Math.sin(theta), Math.cos(theta));
     labelPose = { center: center.clone(), dist, phi, theta };
     arrangeLabels();
 
@@ -517,7 +595,7 @@ export function createStage(container) {
     const size = box.getSize(new THREE.Vector3());
     const reach = Math.max(size.length(), 1);
     sun.target.position.copy(center);
-    sun.position.copy(center).addScaledVector(SUN_OFFSET, (reach * 2 + 12) / SUN_OFFSET.length());
+    sun.position.copy(center).addScaledVector(sunOffset, (reach * 2 + 12) / sunOffset.length());
     sun.updateMatrixWorld();
     sun.target.updateMatrixWorld();
 
@@ -555,6 +633,11 @@ export function createStage(container) {
   }
 
   function clearContent() {
+    if (eyeRig.active) {
+      eyeRig.leave(state.home);
+      state.framed = false;
+      eyeRig.fadeIn();
+    }
     dropJobs((job) => job.name === 'plates' || job.name.startsWith('scale:'));
     const figures = [];
     content.traverse((obj) => {
@@ -575,6 +658,7 @@ export function createStage(container) {
     observer.disconnect();
     clearContent();
     controls.dispose();
+    eyeRig.dispose();
     ground.geometry.dispose();
     disposeMaterials(mats);
     renderer.dispose();
@@ -614,11 +698,24 @@ function createMaterials() {
     custom: standard(0xdcd6ea),
     grass: standard(0xd7e3c8),
     wall: standard(0xffffff),
+    ceiling: standard(0xf7f5f1),
     slab: standard(0xc5c3bd),
     ground: new THREE.ShadowMaterial({ opacity: 0.28 }),
     grid: standard(0xd9765f, { transparent: true, opacity: 0.55, depthWrite: false }),
     balcony: standard(0xd6d3cd),
     rail: standard(0xeceae6),
+    glass: standard(0xffffff, { transparent: true, opacity: 0.22, depthWrite: false }),
+    ceilingLine: new THREE.MeshBasicMaterial({ color: 0xb9b2a7 }),
+    marker: new THREE.MeshBasicMaterial({ color: 0xd9765f }),
+    pane: standard(0xcfe3ec, { transparent: true, opacity: 0.35, depthWrite: false }),
+    wood: standard(0xc9b49a),
+    entryDoor: standard(0x6f6458),
+    fixture: standard(0xf7f6f3),
+    water: standard(0xbcd9e3),
+    mirror: standard(0xdfe9ee),
+    counter: standard(0xe9e4dc),
+    burner: standard(0x2f2b28),
+    dark: standard(0x8d8679),
     rooms: Object.fromEntries(
       Object.entries(ROOM_KINDS).map(([kind, spec]) => [kind, standard(spec.color)]),
     ),
@@ -632,126 +729,8 @@ function disposeMaterials(mats) {
   }
 }
 
-function buildPlates(content, mats) {
-  return [
-    { kind: 'm2', area: 1, material: mats.m2 },
-    { kind: 'tsubo', area: TSUBO_M2, material: mats.tsubo },
-    { kind: 'custom', area: 0, material: mats.custom },
-  ].map((spec) => {
-    const mesh = new THREE.Mesh(roundedPlate(1), spec.material);
-    mesh.position.y = PLATE_Y;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    const label = makeLabel('');
-    content.add(mesh, label);
-    mesh.userData.visualSide = 1;
-    return { kind: spec.kind, area: spec.area, side: 1, mesh, label, slots: [] };
-  });
-}
-
-function compareLabel(kind, m2) {
-  const area = describeArea(m2);
-  if (kind === 'm2') return `1㎡ · <b class="stage-label__tsubo">${area.tsubo.toFixed(2)}</b>坪`;
-  if (kind === 'tsubo') return `<b class="stage-label__tsubo">1</b>坪 · ${area.m2.toFixed(2)}㎡`;
-  return `指定 · ${boldTsubo(formatArea(m2))}`;
-}
-
-function sideOf(areaM2) {
-  if (!Number.isFinite(areaM2) || areaM2 <= 0) return 0;
-  return Math.sqrt(areaM2);
-}
-
-function plateSpecs(customSide) {
-  const sides = [1, TSUBO_SIDE, Math.max(customSide, 0)];
-  const xs = rowCenters(sides, PLATE_GAP);
-  return [
-    { kind: 'm2', side: sides[0], x: xs[0] },
-    { kind: 'tsubo', side: sides[1], x: xs[1] },
-    { kind: 'custom', side: sides[2], x: xs[2] },
-  ];
-}
-
-function spotsForSide(side, list) {
-  const specs = plateSpecs(side);
-  /** @type {{ minX: number, maxX: number, minZ: number, maxZ: number }[]} */
-  const blocked = specs.map((spec) => ({
-    minX: spec.x - spec.side / 2,
-    maxX: spec.x + spec.side / 2,
-    minZ: -spec.side / 2,
-    maxZ: spec.side / 2,
-  }));
-  return specs.map((spec) => {
-    const packed = packFigures(list, { w: spec.side, d: spec.side });
-    const originX = spec.x - spec.side / 2;
-    const originZ = -spec.side / 2;
-    const spots = new Array(list.length);
-    for (const spot of packed.placed) {
-      spots[spot.index] = { x: originX + spot.x, y: PLATE_TOP, z: originZ + spot.z };
-    }
-    if (packed.overflow.length) {
-      const items = packed.overflow.map((spot) => list[spot.index]);
-      let front = spec.side / 2;
-      let row = rowInFront(items, spec.x, front);
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const boxes = row.map((spot, index) => footprintBox(spot, items[index]));
-        const hits = blocked.filter((box) => boxes.some((item) => overlaps(item, box)));
-        if (hits.length === 0) break;
-        front = Math.max(...hits.map((box) => box.maxZ));
-        row = rowInFront(items, spec.x, front);
-      }
-      blocked.push(...row.map((spot, index) => footprintBox(spot, items[index])));
-      packed.overflow.forEach((spot, index) => {
-        spots[spot.index] = { x: row[index].x, y: 0, z: row[index].z };
-      });
-    }
-    return spots;
-  });
-}
-
-function footprintBox(spot, item) {
-  return {
-    minX: spot.x - item.w / 2,
-    maxX: spot.x + item.w / 2,
-    minZ: spot.z - item.d / 2,
-    maxZ: spot.z + item.d / 2,
-  };
-}
-
-function overlaps(a, b) {
-  const pad = 0.001;
-  return a.minX < b.maxX - pad && a.maxX > b.minX + pad && a.minZ < b.maxZ - pad && a.maxZ > b.minZ + pad;
-}
-
-function moveSlots(slots, spots) {
-  for (let i = 0; i < slots.length; i++) {
-    const spot = spots[i];
-    slots[i].group.position.set(spot.x, spot.y, spot.z);
-  }
-}
-
-function resizePlate(mesh, side) {
-  const visual = Math.max(side, 0.02);
-  const current = mesh.userData.visualSide ?? 0;
-  if (Math.abs(current - visual) < 1e-4) return;
-  mesh.geometry.dispose();
-  mesh.geometry = roundedPlate(side);
-  mesh.userData.visualSide = visual;
-}
-
 function sameList(a, b) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
-}
-
-function easeInOut(t) {
-  const clamped = Math.min(1, Math.max(0, t));
-  return clamped < 0.5 ? 4 * clamped * clamped * clamped : 1 - ((-2 * clamped + 2) ** 3) / 2;
-}
-
-function easeOutBack(t) {
-  const clamped = Math.min(1, Math.max(0, t));
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * (clamped - 1) ** 3 + c1 * (clamped - 1) ** 2;
 }
