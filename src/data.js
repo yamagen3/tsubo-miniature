@@ -28,11 +28,11 @@ export const formatArea = (m2) => `${m2.toFixed(2)}㎡ / ${(m2 / TSUBO_M2).toFix
 
 /** @type {readonly Subject[]} */
 export const SUBJECTS = [
-  { id: 'adult', label: '大人', height: 1.7, footprint: { w: 0.48, d: 0.3 }, color: '#7d9cc4' },
-  { id: 'child', label: '子供', height: 1.15, footprint: { w: 0.34, d: 0.24 }, color: '#e8a87c' },
-  { id: 'baby', label: '赤ちゃん', height: 0.45, footprint: { w: 0.3, d: 0.45 }, color: '#f2c6c2' },
-  { id: 'dog', label: '犬', height: 0.55, footprint: { w: 0.26, d: 0.7 }, color: '#c9a27e' },
-  { id: 'cat', label: '猫', height: 0.3, footprint: { w: 0.16, d: 0.46 }, color: '#9e9e9e' },
+  { id: 'adult', label: '大人', height: 1.7, footprint: { w: 0.52, d: 0.38 }, color: '#7d9cc4' },
+  { id: 'child', label: '子供', height: 1.15, footprint: { w: 0.4, d: 0.3 }, color: '#e8a87c' },
+  { id: 'baby', label: '赤ちゃん', height: 0.45, footprint: { w: 0.3, d: 0.36 }, color: '#f2c6c2' },
+  { id: 'dog', label: '犬', height: 0.55, footprint: { w: 0.28, d: 0.6 }, color: '#c9a27e' },
+  { id: 'cat', label: '猫', height: 0.3, footprint: { w: 0.14, d: 0.46 }, color: '#9e9e9e' },
 ];
 
 /** @param {SubjectId} id */

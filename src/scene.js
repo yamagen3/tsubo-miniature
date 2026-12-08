@@ -28,6 +28,7 @@ const ROOM_INSET = WALL_T / 2;
 const EXPLODE_Y = 3.2;
 const SLAB_H = 0.3;
 const SLAB_MARGIN = 0.18;
+const LABEL_EDGE_PX = 18;
 const ROOM_TINTS = [0xefe6d8, 0xf6efe2, 0xe7efe6, 0xf3e6e1, 0xe9e6f3, 0xf4f0e4, 0xe5eef2];
 
 /** Near plane syncDepth writes for a camera-to-target radius. */
@@ -472,13 +473,19 @@ export function createStage(container) {
     return hi;
   }
 
+  // Labels are centred on their anchors, so content at the box edge needs room
+  // for half a label pill plus its shadow.
+  function edgeMargin(span) {
+    return Math.min(span * 0.25, Math.max(LABEL_EDGE_PX, span * 0.06));
+  }
+
   function innerBounds(width, height) {
     const left = Math.min(insets.left, width - 1);
     const top = Math.min(insets.top, height - 1);
     const right = Math.max(left + 1, width - insets.right);
     const bottom = Math.max(top + 1, height - insets.bottom);
-    const mx = (right - left) * 0.06;
-    const my = (bottom - top) * 0.06;
+    const mx = edgeMargin(right - left);
+    const my = edgeMargin(bottom - top);
     return { left: left + mx, top: top + my, right: right - mx, bottom: bottom - my };
   }
 
@@ -818,7 +825,11 @@ function buildHome(housing, mats) {
   });
 
   const areaLabel = makeLabel(metricLabel('延床', housingFloorAreaM2(housing)));
-  areaLabel.position.set(0, floorY + WALL_H + 0.28, floor1.d / 2 + 0.22);
+  if (housing.kind === 'house') {
+    areaLabel.position.set(0, floorY + WALL_H + 0.28, floor1.d / 2 + 0.22);
+  } else {
+    areaLabel.position.set(floor1.w / 2 + SLAB_MARGIN, 0, frontZ);
+  }
   group.add(areaLabel);
 
   let largest = floor1.rooms[0];
