@@ -115,8 +115,8 @@ export function placeEyeFigures(home, eye) {
   for (const p of packed.placed) {
     const group = home.slots[p.index].group;
     group.position.set(origin.x + area.minX + p.x + shiftX, origin.y + floorY, origin.z + area.minZ + p.z + shiftZ);
-    // Figures face +Z; turn them round when the eye looks along +Z.
-    group.rotation.y = sz > 0 ? Math.PI : 0;
+    // Turn each figure to face the eye (front view whichever way the eye looks).
+    group.rotation.y = Math.atan2(origin.x + spot.x - group.position.x, origin.z + spot.z - group.position.z);
     placed.add(p.index);
   }
   return home.slots.filter((_, index) => !placed.has(index)).map((slot) => slot.group);

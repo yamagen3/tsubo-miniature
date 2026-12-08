@@ -4,13 +4,14 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFigure } from './figures.js';
+import { ADULT_VARIANTS } from './sprite-art.js';
 import { formatArea, subjectById } from './data.js';
 
 export const PLATE_H = 0.08;
 export const PLATE_Y = PLATE_H / 2;
 export const PLATE_TOP = PLATE_H;
 
-/** @typedef {{ id: string, group: THREE.Group }} Slot */
+/** @typedef {{ id: string, variant: number, group: THREE.Group }} Slot */
 
 export function makeLabel(html) {
   const el = document.createElement('div');
@@ -142,10 +143,13 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
   /** @type {Map<string, Slot[]>} */
   const pool = new Map();
   for (const slot of prev) {
-    const list = pool.get(slot.id) ?? [];
+    const key = `${slot.id}:${slot.variant}`;
+    const list = pool.get(key) ?? [];
     list.push(slot);
-    pool.set(slot.id, list);
+    pool.set(key, list);
   }
+  // Adults alternate くま, うさぎ, くま, うさぎ by their order in the list; the others have one look.
+  let adults = 0;
   /** @type {Slot[]} */
   const slots = [];
   /** @type {THREE.Object3D[]} */
@@ -153,23 +157,24 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i];
     const spot = spots[i];
-    const existing = pool.get(id)?.shift();
+    const variant = id === 'adult' ? adults++ % ADULT_VARIANTS : 0;
+    const existing = pool.get(`${id}:${variant}`)?.shift();
     if (existing) {
       existing.group.position.set(spot.x, spot.y, spot.z);
       slots.push(existing);
       continue;
     }
-    const group = createFigure(id);
+    const group = createFigure(id, variant);
     group.userData.figure = true;
     group.traverse((obj) => {
-      if (obj.isMesh) {
+      if (obj.isMesh && !obj.userData.fixedShadow) {
         obj.castShadow = true;
         obj.receiveShadow = true;
       }
     });
     group.position.set(spot.x, spot.y, spot.z);
     parent.add(group);
-    slots.push({ id, group });
+    slots.push({ id, variant, group });
     born.push(group);
   }
   for (const list of pool.values()) {

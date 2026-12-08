@@ -8,6 +8,8 @@ import { createEyeRig } from './eyecam.js';
 import { easeInOut, easeOutBack } from './ease.js';
 import { arrangeLabels as layoutLabels } from './labels.js';
 import { PLATE_Y, disposeOwned, footprints, syncSlots } from './parts.js';
+import { atlasCanvas, bakeStats, pruneFigures, updateFigures } from './figures.js';
+import { createPost } from './post.js';
 
 const BG = 0xf4f1ec;
 const LABEL_EDGE_PX = 18;
@@ -69,6 +71,10 @@ export function createStage(container) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BG);
   scene.fog = new THREE.Fog(BG, 14, 48);
+
+  // HD-2D 風 post-processing (post.js); it owns the device pixel ratio and steps its quality down on slow screens.
+  // A tier change only resizes the renderer and the composer: the camera framing is never touched.
+  const post = createPost(renderer, scene);
 
   const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 240);
   camera.position.set(6, 6, 6);
@@ -164,8 +170,7 @@ export function createStage(container) {
       width,
       height,
     );
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height, false);
+    post.setSize(width, height, window.devicePixelRatio || 1);
     labelRenderer.setSize(width, height);
     eyeRig.setAspect(width / height);
     labelRoot.classList.toggle('stage-labels--narrow', width - insets.left - insets.right < NARROW_STAGE_PX);
@@ -315,15 +320,18 @@ export function createStage(container) {
   }
 
   function renderNow() {
+    const time = performance.now() / 1000;
     if (eyeRig.active) {
-      renderer.render(scene, eyeRig.camera);
+      updateFigures(eyeRig.camera, time, reduced());
+      post.render(eyeRig.camera, { eye: true, target: controls.target });
       return;
     }
     const moving = controls.update();
     syncDepth();
     const moved = followAzimuth(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
     if (moved || (!moving && labelsStale())) layoutForCamera();
-    renderer.render(scene, camera);
+    updateFigures(camera, time, reduced());
+    post.render(camera, { eye: false, target: controls.target });
     labelRenderer.render(scene, camera);
   }
 
@@ -644,6 +652,7 @@ export function createStage(container) {
       if (obj.userData.figure) figures.push(obj);
     });
     for (const fig of figures) fig.removeFromParent();
+    pruneFigures();
     disposeOwned(content);
     content.clear();
     state.plates = [];
@@ -661,9 +670,37 @@ export function createStage(container) {
     eyeRig.dispose();
     ground.geometry.dispose();
     disposeMaterials(mats);
+    post.dispose();
+    if (window.__tsubo?.renderer === renderer) delete window.__tsubo;
     renderer.dispose();
     renderer.domElement.remove();
     labelRoot.remove();
+  }
+
+  // `?bench` exposes a tiny probe for measuring frame cost by hand (GPU time is waited for with finish()).
+  if (new URLSearchParams(location.search).has('bench')) {
+    window.__tsubo = {
+      renderer,
+      post,
+      camera,
+      controls,
+      bakeStats,
+      atlasCanvas,
+      dispose,
+      bench(frames = 90) {
+        const gl = renderer.getContext();
+        post.hold(true);
+        try {
+          gl.finish();
+          const start = performance.now();
+          for (let i = 0; i < frames; i++) renderNow();
+          gl.finish();
+          return (performance.now() - start) / frames;
+        } finally {
+          post.hold(false);
+        }
+      },
+    };
   }
 
   return { setView, setInsets, dispose };
@@ -707,7 +744,8 @@ function createMaterials() {
     glass: standard(0xffffff, { transparent: true, opacity: 0.22, depthWrite: false }),
     ceilingLine: new THREE.MeshBasicMaterial({ color: 0xb9b2a7 }),
     marker: new THREE.MeshBasicMaterial({ color: 0xd9765f }),
-    pane: standard(0xcfe3ec, { transparent: true, opacity: 0.35, depthWrite: false }),
+    // A faint glow, so the bloom picks windows up.
+    pane: standard(0xcfe3ec, { transparent: true, opacity: 0.35, depthWrite: false, emissive: 0xbfdcec, emissiveIntensity: 0.9 }),
     wood: standard(0xc9b49a),
     entryDoor: standard(0x6f6458),
     fixture: standard(0xf7f6f3),

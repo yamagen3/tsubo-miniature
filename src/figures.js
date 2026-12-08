@@ -1,380 +1,266 @@
+// Figures: hand-drawn pixel-art 獣人 standing in the 3D diorama ("HD-2D 風").
+// Every figure is a yaw-only billboard plane (front / back / side sprite picked from the camera's angle
+// against the figure's facing), lit by the scene and casting an alpha-tested shadow, with a soft contact decal.
+// All sprites live in ONE module-level atlas that all figures share (one texture, one material, never disposed).
 import * as THREE from 'three';
 import { subjectById } from './data.js';
+import { ADULT_VARIANTS, spriteArt } from './sprite-art.js';
 
-const geos = new Map();
-const mats = new Map();
-const centers = new Map();
+const ATLAS = 512;
+const canvas = document.createElement('canvas');
+canvas.width = canvas.height = ATLAS;
+const ctx = canvas.getContext('2d', { willReadFrequently: false });
+const texture = new THREE.CanvasTexture(canvas);
+texture.colorSpace = THREE.SRGBColorSpace;
+texture.magFilter = THREE.NearestFilter;
+texture.minFilter = THREE.NearestFilter;
+texture.generateMipmaps = false;
 
-const SKIN = '#f2cfae';
-const EYE = '#2a2522';
-const SHOE = '#3b3633';
-const UP = new THREE.Vector3(0, 1, 0);
+const material = new THREE.MeshLambertMaterial({ map: texture, alphaTest: 0.5, side: THREE.DoubleSide });
+const depthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: texture, alphaTest: 0.5 });
 
-const BIPED = {
-  adult: {
-    headR: 0.18,
-    torsoR: 0.165,
-    torsoH: 0.74,
-    legR: 0.08,
-    legX: 0.08,
-    armR: 0.056,
-    armLen: 0.46,
-    armTilt: 0.04,
-    handR: 0.058,
-    shoe: [0.075, 0.05, 0.11],
-    hair: '#4b3b33',
-    pants: '#4f5a6e',
-    face: { eye: 0.031, apart: 0.064, lift: -0.01, mouthR: 0.034, mouthDrop: 0.08 },
-  },
-  child: {
-    headR: 0.14,
-    torsoR: 0.12,
-    torsoH: 0.47,
-    legR: 0.058,
-    legX: 0.058,
-    armR: 0.044,
-    armLen: 0.32,
-    armTilt: 0.04,
-    handR: 0.048,
-    shoe: [0.055, 0.04, 0.085],
-    hair: '#6b4a35',
-    pants: '#6f86a6',
-    face: { eye: 0.025, apart: 0.05, lift: -0.01, mouthR: 0.026, mouthDrop: 0.062 },
-  },
-};
-
-// Sitting baby. Points are for the +X side; the other side mirrors.
-const BABY = {
-  headR: 0.13,
-  headZ: 0.02,
-  hair: '#8a6a52',
-  tuft: { top: 0.028, radii: [0.045, 0.038, 0.06] },
-  body: { pos: [0, 0.12, -0.02], radii: [0.13, 0.12, 0.12] },
-  legR: 0.045,
-  hip: [0.06, 0.045, 0.03],
-  knee: [0.06, 0.045, 0.14],
-  footR: 0.042,
-  foot: [0.06, 0.045, 0.175],
-  armR: 0.036,
-  shoulder: [0.1, 0.17, -0.01],
-  hand: [0.112, 0.085, 0.08],
-  handR: 0.038,
-  face: { eye: 0.026, apart: 0.048, lift: -0.012, mouthR: 0.024, mouthDrop: 0.058 },
-};
-
-const DOG = {
-  body: { y: 0.27, z: -0.03, r: 0.11, len: 0.4 },
-  legR: 0.044,
-  legX: 0.062,
-  legZ: 0.12,
-  headR: 0.11,
-  headZ: 0.15,
-  muzzle: { color: '#f1e2cc', dy: -0.04, dz: 0.08, radii: [0.064, 0.05, 0.056] },
-  noseR: 0.02,
-  ear: { color: '#8f6c50', r: 0.032, len: 0.15, x: 0.098, dy: -0.03, dz: -0.02, tilt: 0.18 },
-  tailR: 0.024,
-  // [dy, dz] from the body center.
-  tail: [[0.03, -0.18], [0.1, -0.23], [0.17, -0.23], [0.21, -0.19]],
-  face: { eye: 0.024, apart: 0.045, lift: 0.032 },
-};
-
-const CAT = {
-  body: { y: 0.13, z: -0.02, r: 0.062, len: 0.28 },
-  legR: 0.024,
-  legX: 0.034,
-  legZ: 0.075,
-  headR: 0.066,
-  headY: 0.18,
-  headZ: 0.135,
-  muzzle: { color: '#d9d9d9', dy: -0.026, dz: 0.046, radii: [0.036, 0.026, 0.026] },
-  nose: { color: '#e79a9a', r: 0.01, dy: -0.012, dz: 0.07 },
-  ear: { r: 0.026, h: 0.05, angle: 0.55 },
-  tailR: 0.014,
-  // [dy, dz] from the body center; the last point rises to the figure's height.
-  tail: [[0.02, -0.13], [0.04, -0.18], [0.09, -0.2], [0.13, -0.17]],
-  tailTipDz: -0.19,
-  face: { eye: 0.018, apart: 0.027, lift: 0.013 },
-};
-
-const TORSO_PROFILE = [
-  [0, 0],
-  [1.05, 0],
-  [1.09, 0.03],
-  [1.05, 0.14],
-  [0.97, 0.38],
-  [0.98, 0.62],
-  [0.93, 0.8],
-  [0.72, 0.93],
-  [0.38, 0.99],
-  [0, 1],
-];
-
-function material(color) {
-  let mat = mats.get(color);
-  if (!mat) {
-    mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0 });
-    mats.set(color, mat);
-  }
-  return mat;
-}
-
-function cached(key, build) {
-  let geo = geos.get(key);
-  if (!geo) {
-    geo = build();
-    geos.set(key, geo);
-  }
-  return geo;
-}
-
-const sphereGeo = (r, w = 20, h = 14) =>
-  cached(`s:${r}:${w}:${h}`, () => new THREE.SphereGeometry(r, w, h));
-
-const headGeo = (r) => sphereGeo(r, 32, 24);
-
-function capsuleGeo(r, total) {
-  if (total - r * 2 <= 0.001) throw new Error(`capsule too short: r=${r} total=${total}`);
-  return cached(`c:${r}:${total}`, () => new THREE.CapsuleGeometry(r, total - r * 2, 6, 16));
-}
-
-const torsoGeo = (r, h) =>
-  cached(`t:${r}:${h}`, () => {
-    const points = TORSO_PROFILE.map(([pr, py]) => new THREE.Vector2(pr * r, py * h));
-    return new THREE.LatheGeometry(points, 32);
+// Soft oval contact shadow shared by every figure.
+const decalMaterial = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+  gr.addColorStop(0, 'rgba(48,32,20,0.5)');
+  gr.addColorStop(0.55, 'rgba(48,32,20,0.28)');
+  gr.addColorStop(1, 'rgba(48,32,20,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
+})();
+const decalGeometry = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
 
-const hairCapGeo = (r) =>
-  cached(`h:${r}`, () => new THREE.SphereGeometry(r, 32, 24, 0, Math.PI * 2, 0, 1.75).rotateX(-0.6));
+// ---- baking --------------------------------------------------------------------------------------
 
-const SMILE_ARC = Math.PI * 0.55;
+const hexRgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const shade = (rgb, k) => rgb.map((v) => Math.min(255, Math.round(v * k)));
+const lift = (rgb, t) => rgb.map((v) => Math.round(v + (255 - v) * t));
 
-const smileGeo = (r) =>
-  cached(`m:${r}`, () =>
-    new THREE.TorusGeometry(r, r * 0.2, 6, 20, SMILE_ARC)
-      .rotateZ(-Math.PI / 2 - SMILE_ARC / 2)
-      .translate(0, r, 0),
-  );
-
-const earConeGeo = (r, h) => cached(`e:${r}:${h}`, () => new THREE.ConeGeometry(r, h, 16));
-
-function tailGeo(key, points, r) {
-  return cached(`tail:${key}`, () => {
-    const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-    return new THREE.TubeGeometry(curve, 24, r, 10);
-  });
-}
-
-function add(group, geo, color, [x, y, z], { rot, scale } = {}) {
-  const mesh = new THREE.Mesh(geo, material(color));
-  mesh.position.set(x, y, z);
-  if (rot) mesh.rotation.set(...rot);
-  if (scale) mesh.scale.set(...scale);
-  mesh.castShadow = true;
-  group.add(mesh);
-  return mesh;
-}
-
-const addEllipsoid = (group, color, pos, radii) =>
-  add(group, sphereGeo(1, 24, 16), color, pos, { scale: radii });
-
-/** Capsule whose end-cap centers sit on `from` and `to`. */
-function addSegment(group, r, color, from, to) {
-  const start = new THREE.Vector3(...from);
-  const dir = new THREE.Vector3(...to).sub(start);
-  const length = dir.length();
-  const mid = start.addScaledVector(dir, 0.5);
-  const mesh = add(group, capsuleGeo(r, length + r * 2), color, mid.toArray());
-  mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
-}
-
-/** Capsule lying along Z, centered on `pos`. */
-const addLying = (group, r, len, color, [x, y, z]) =>
-  addSegment(group, r, color, [x, y, z - len / 2 + r], [x, y, z + len / 2 - r]);
-
-const mirror = ([x, y, z], side) => [x * side, y, z];
-
-function addFace(group, head, { eye, apart, lift, mouthR, mouthDrop }) {
-  const surfaceZ = (dx, dy) => head.z + Math.sqrt(Math.max(0, head.r ** 2 - dx ** 2 - dy ** 2));
-  for (const side of [-1, 1]) {
-    const x = side * apart;
-    addEllipsoid(group, EYE, [x, head.y + lift, surfaceZ(x, lift) - eye * 0.2], [
-      eye * 0.62,
-      eye,
-      eye * 0.45,
-    ]);
-  }
-  if (!mouthR) return;
-  add(group, smileGeo(mouthR), EYE, [0, head.y - mouthDrop, surfaceZ(0, mouthDrop) - mouthR * 0.05], {
-    rot: [Math.asin(mouthDrop / head.r), 0, 0],
-  });
-}
-
-function addTail(group, key, color, r, points) {
-  add(group, tailGeo(key, points, r), color, [0, 0, 0]);
-  add(group, sphereGeo(r), color, points.at(-1));
-}
-
-function buildBiped(subject) {
-  const p = BIPED[subject.id];
-  const group = new THREE.Group();
-  const shirt = subject.color;
-
-  const hairR = p.headR * 1.1;
-  const head = { y: subject.height - hairR, z: 0, r: p.headR };
-  add(group, headGeo(p.headR), SKIN, [0, head.y, 0]);
-  add(group, hairCapGeo(hairR), p.hair, [0, head.y, 0]);
-  addFace(group, head, p.face);
-
-  const torsoTop = head.y - p.headR * 0.8;
-  const torsoBottom = torsoTop - p.torsoH;
-  add(group, torsoGeo(p.torsoR, p.torsoH), shirt, [0, torsoBottom, 0], { scale: [1, 1, 0.85] });
-
-  const [shoeW, shoeH, shoeD] = p.shoe;
-  const legBottom = shoeH * 0.8;
-  const legTop = torsoBottom + p.legR * 1.5;
-  for (const side of [-1, 1]) {
-    const x = side * p.legX;
-    addSegment(group, p.legR, p.pants, [x, legBottom + p.legR, 0], [x, legTop - p.legR, 0]);
-    addEllipsoid(group, SHOE, [x, shoeH, shoeD * 0.3], [shoeW, shoeH, shoeD]);
-  }
-
-  const shoulderX = p.torsoR * 0.95 + p.armR * 0.5;
-  const shoulderY = torsoBottom + p.torsoH * 0.8;
-  const reach = p.armLen - p.armR * 2;
-  for (const side of [-1, 1]) {
-    const shoulder = [side * shoulderX, shoulderY, 0];
-    const hand = [
-      side * (shoulderX + Math.sin(p.armTilt) * reach),
-      shoulderY - Math.cos(p.armTilt) * reach,
-      0,
-    ];
-    addSegment(group, p.armR, shirt, shoulder, hand);
-    add(group, sphereGeo(p.handR), SKIN, [hand[0], hand[1], 0.01]);
-  }
-  return group;
-}
-
-function buildBaby(subject) {
-  const p = BABY;
-  const group = new THREE.Group();
-  const romper = subject.color;
-
-  const head = { y: subject.height - p.headR - p.tuft.top, z: p.headZ, r: p.headR };
-  add(group, headGeo(head.r), SKIN, [0, head.y, head.z]);
-  add(group, sphereGeo(1, 24, 16), p.hair, [0, head.y + head.r - 0.016, head.z - 0.01], {
-    rot: [-0.5, 0, 0],
-    scale: p.tuft.radii,
-  });
-  addFace(group, head, p.face);
-
-  addEllipsoid(group, romper, p.body.pos, p.body.radii);
-
-  for (const side of [-1, 1]) {
-    addSegment(group, p.legR, romper, mirror(p.hip, side), mirror(p.knee, side));
-    add(group, sphereGeo(p.footR), SKIN, mirror(p.foot, side));
-    addSegment(group, p.armR, romper, mirror(p.shoulder, side), mirror(p.hand, side));
-    add(group, sphereGeo(p.handR), SKIN, mirror(p.hand, side));
-  }
-  return group;
-}
-
-function buildDog(subject) {
-  const p = DOG;
-  const group = new THREE.Group();
-  const fur = subject.color;
-  const { y: bodyY, z: bodyZ } = p.body;
-  addLying(group, p.body.r, p.body.len, fur, [0, bodyY, bodyZ]);
-
-  for (const x of [-p.legX, p.legX]) {
-    for (const z of [bodyZ - p.legZ, bodyZ + p.legZ]) {
-      add(group, capsuleGeo(p.legR, bodyY), fur, [x, bodyY / 2, z]);
+/**
+ * Rows of palette letters -> RGBA pixels with the finishing pass: a 1px dark outline (lighter where the
+ * sprite faces the light, top and left), a rim light on pixels under a top outline and a darker lower edge.
+ * The result is padded to w x h and centred; the outline adds 1px left, right and top.
+ */
+function bake(rows, pal, w, h) {
+  const cw = Math.max(...rows.map((r) => r.length));
+  const ch = rows.length;
+  const px = new Array(w * h).fill(null);
+  const ox = Math.floor((w - cw) / 2);
+  const oy = h - ch; // feet on the bottom row
+  const at = (x, y) => px[y * w + x];
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < rows[y].length; x++) {
+      const c = rows[y][x];
+      if (c !== '.' && pal[c]) px[(oy + y) * w + ox + x] = hexRgb(pal[c]);
     }
   }
-
-  const head = { y: subject.height - p.headR, z: p.headZ, r: p.headR };
-  add(group, headGeo(head.r), fur, [0, head.y, head.z]);
-  const m = p.muzzle;
-  addEllipsoid(group, m.color, [0, head.y + m.dy, head.z + m.dz], m.radii);
-  const noseZ = head.z + m.dz + m.radii[2] - p.noseR * 0.4;
-  add(group, sphereGeo(p.noseR), EYE, [0, head.y + m.dy + m.radii[1] * 0.5, noseZ]);
-  addFace(group, head, p.face);
-
-  const e = p.ear;
-  for (const side of [-1, 1]) {
-    add(group, capsuleGeo(e.r, e.len), e.color, [side * e.x, head.y + e.dy, head.z + e.dz], {
-      rot: [0, 0, side * e.tilt],
-    });
-  }
-
-  addTail(group, 'dog', fur, p.tailR, p.tail.map(([dy, dz]) => [0, bodyY + dy, bodyZ + dz]));
-  return group;
-}
-
-function buildCat(subject) {
-  const p = CAT;
-  const group = new THREE.Group();
-  const fur = subject.color;
-  const { y: bodyY, z: bodyZ } = p.body;
-  addLying(group, p.body.r, p.body.len, fur, [0, bodyY, bodyZ]);
-
-  for (const x of [-p.legX, p.legX]) {
-    for (const z of [bodyZ - p.legZ, bodyZ + p.legZ]) {
-      add(group, capsuleGeo(p.legR, bodyY), fur, [x, bodyY / 2, z]);
+  const filled = (x, y) => x >= 0 && y >= 0 && x < w && y < h && at(x, y) !== null;
+  const out = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (at(x, y)) continue;
+      // [dx, dy, true when the neighbour lies below / right, i.e. this outline pixel faces the light]
+      for (const [dx, dy, lit] of [[0, 1, true], [1, 0, true], [-1, 0, false], [0, -1, false]]) {
+        if (filled(x + dx, y + dy)) {
+          out.push([x, y, shade(at(x + dx, y + dy), lit ? 0.58 : 0.34)]);
+          break;
+        }
+      }
     }
   }
-
-  const head = { y: p.headY, z: p.headZ, r: p.headR };
-  add(group, headGeo(head.r), fur, [0, head.y, head.z]);
-  const m = p.muzzle;
-  addEllipsoid(group, m.color, [0, head.y + m.dy, head.z + m.dz], m.radii);
-  add(group, sphereGeo(p.nose.r), p.nose.color, [0, head.y + p.nose.dy, head.z + p.nose.dz]);
-  addFace(group, head, p.face);
-
-  const e = p.ear;
-  for (const side of [-1, 1]) {
-    const angle = side * e.angle;
-    const dist = head.r * 0.82 + e.h / 2;
-    add(group, earConeGeo(e.r, e.h), fur, [
-      Math.sin(angle) * dist,
-      head.y + Math.cos(angle) * dist,
-      head.z - 0.01,
-    ], { rot: [0, 0, -angle], scale: [1, 1, 0.45] });
+  const rim = [];
+  const low = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!at(x, y)) continue;
+      if (!filled(x, y - 1)) rim.push([x, y]);
+      else if (y + 1 < h && !filled(x, y + 1)) low.push([x, y]);
+    }
   }
-
-  const tail = p.tail.map(([dy, dz]) => [0, bodyY + dy, bodyZ + dz]);
-  tail.push([0, subject.height - p.tailR, bodyZ + p.tailTipDz]);
-  addTail(group, 'cat', fur, p.tailR, tail);
-  return group;
+  for (const [x, y] of rim) px[y * w + x] = lift(at(x, y), 0.14);
+  for (const [x, y] of low) px[y * w + x] = shade(at(x, y), 0.86);
+  for (const [x, y, c] of out) px[y * w + x] = c;
+  return px;
 }
 
-const BUILDERS = {
-  adult: buildBiped,
-  child: buildBiped,
-  baby: buildBaby,
-  dog: buildDog,
-  cat: buildCat,
-};
+let cursor = { x: 1, y: 1, rowH: 0 };
+function place(px, w, h) {
+  if (cursor.x + w + 1 > ATLAS) cursor = { x: 1, y: cursor.y + cursor.rowH + 1, rowH: 0 };
+  if (cursor.y + h + 1 > ATLAS) throw new Error('sprite atlas is full');
+  const img = new ImageData(w, h);
+  px.forEach((c, i) => {
+    if (!c) return;
+    img.data[i * 4] = c[0];
+    img.data[i * 4 + 1] = c[1];
+    img.data[i * 4 + 2] = c[2];
+    img.data[i * 4 + 3] = 255;
+  });
+  ctx.putImageData(img, cursor.x, cursor.y);
+  const tile = { x: cursor.x, y: cursor.y, w, h };
+  cursor.x += w + 1;
+  cursor.rowH = Math.max(cursor.rowH, h);
+  return tile;
+}
 
-function centerXZ(id, group) {
-  let center = centers.get(id);
-  if (!center) {
-    center = new THREE.Box3().setFromObject(group, true).getCenter(new THREE.Vector3());
-    centers.set(id, center);
-  }
-  for (const child of group.children) {
-    child.position.x -= center.x;
-    child.position.z -= center.z;
+/** @type {Map<string, { w: number, h: number, tiles: Record<string, { x: number, y: number, w: number, h: number }> }>} */
+const baked = new Map();
+/** Time spent baking sprites into the atlas (each is baked once, on first use). */
+export const bakeStats = { ms: 0, sprites: 0 };
+
+function bakeSubject(subject, variant) {
+  const key = `${subject.id}:${variant}`;
+  let entry = baked.get(key);
+  if (entry) return entry;
+  const started = performance.now();
+  const { pal, views } = spriteArt(subject.id, variant);
+  const widest = Math.max(...Object.values(views).flatMap((rows) => rows.map((r) => r.length)));
+  const rows = views.front.length;
+  const w = widest + 2;
+  const h = rows + 1;
+  const tiles = {};
+  for (const [name, view] of Object.entries(views)) tiles[name] = place(bake(view, pal, w, h), w, h);
+  entry = { w, h, tiles };
+  baked.set(key, entry);
+  texture.needsUpdate = true;
+  bakeStats.ms += performance.now() - started;
+  bakeStats.sprites += 1;
+  return entry;
+}
+
+// ---- live figures ---------------------------------------------------------------------------------
+
+/** @typedef {{ group: THREE.Group, plane: THREE.Mesh, geometry: THREE.BufferGeometry, uv: THREE.BufferAttribute, tiles: Record<string, {x:number,y:number,w:number,h:number}>, phase: number, key: number }} Live */
+/** @type {Set<Live>} */
+const live = new Set();
+const _dir = new THREE.Vector3();
+const TAU = Math.PI * 2;
+/** Front within this angle off the facing, back beyond BACK_FROM, side between. */
+const FRONT_TO = THREE.MathUtils.degToRad(55);
+const BACK_FROM = THREE.MathUtils.degToRad(125);
+const BLINK_EVERY = 3.6;
+const BLINK_FOR = 0.16;
+
+function setFrame(entry, view, mirror) {
+  const t = entry.tiles[view];
+  const e = 0.02;
+  const u0 = (t.x + e) / ATLAS;
+  const u1 = (t.x + t.w - e) / ATLAS;
+  const vb = 1 - (t.y + t.h - e) / ATLAS;
+  const vt = 1 - (t.y + e) / ATLAS;
+  const uv = entry.uv;
+  const [a, b] = mirror ? [u1, u0] : [u0, u1];
+  uv.setXY(0, a, vb);
+  uv.setXY(1, b, vb);
+  uv.setXY(2, b, vt);
+  uv.setXY(3, a, vt);
+  uv.needsUpdate = true;
+}
+
+/**
+ * Once per frame, before rendering: turns every standee to the camera's view direction (so none skews at
+ * the edge of the picture) and picks its sprite from the camera's angle around the figure's facing
+ * (the group's world yaw, 0 = +Z). One pass over a Set, no allocations. Removed figures are released here
+ * or by pruneFigures().
+ * @param {THREE.Camera} camera
+ * @param {number} time seconds
+ * @param {boolean} still true for prefers-reduced-motion: no blinking
+ */
+export function updateFigures(camera, time, still) {
+  camera.getWorldDirection(_dir);
+  const yaw = Math.atan2(-_dir.x, -_dir.z);
+  for (const f of live) {
+    if (!f.group.parent) {
+      f.geometry.dispose();
+      live.delete(f);
+      continue;
+    }
+    // The figure's world facing (matrixWorld's +Z axis, so a rotated parent counts too; 0 = +Z). The plane sits in the
+    // group, so it turns by the difference: its world yaw is the camera's whatever way the figure faces.
+    f.group.updateWorldMatrix(true, false);
+    const m = f.group.matrixWorld.elements;
+    const facing = Math.atan2(m[8], m[10]);
+    f.plane.rotation.y = yaw - facing;
+    let rel = (yaw - facing) % TAU;
+    if (rel > Math.PI) rel -= TAU;
+    else if (rel < -Math.PI) rel += TAU;
+    const abs = Math.abs(rel);
+    const view = abs < FRONT_TO ? 0 : abs > BACK_FROM ? 1 : 2;
+    const shut = !still && view !== 1 && (time + f.phase) % BLINK_EVERY < BLINK_FOR ? 1 : 0;
+    // A figure faces +Z; seen from its +X side it looks to screen-left, so mirror the right-facing side sprite.
+    const mirror = view === 2 && rel > 0 ? 1 : 0;
+    const key = view * 4 + shut * 2 + mirror;
+    if (key === f.key) continue;
+    f.key = key;
+    setFrame(f, view === 0 ? (shut ? 'frontBlink' : 'front') : view === 1 ? 'back' : shut ? 'sideBlink' : 'side', mirror === 1);
   }
 }
 
-/** @param {import('./data.js').SubjectId} id @returns {THREE.Group} */
-export function createFigure(id) {
+/** Releases the geometry of every figure that has left the scene (the stage calls this when it clears or disposes). */
+export function pruneFigures() {
+  for (const f of live) {
+    if (f.group.parent) continue;
+    f.geometry.dispose();
+    live.delete(f);
+  }
+}
+
+/** @param {import("./data.js").SubjectId} id @param {number} [variant] which adult (0 くま, 1 うさぎ) @returns {THREE.Group} */
+export function createFigure(id, variant = 0) {
   const subject = subjectById(id);
-  const build = BUILDERS[id];
-  if (!subject || !build) throw new Error(`unknown subject: ${id}`);
-  const group = build(subject);
-  centerXZ(id, group);
+  if (!subject) throw new Error(`unknown subject: ${id}`);
+  const entry = bakeSubject(subject, id === 'adult' ? variant % ADULT_VARIANTS : 0);
+  const texel = subject.height / entry.h;
+  const w = entry.w * texel;
+  const h = entry.h * texel;
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([-w / 2, 0, 0, w / 2, 0, 0, w / 2, h, 0, -w / 2, h, 0], 3));
+  // Normals lean toward the viewer and up, so the sun and the room lamp light every angle alike.
+  const ny = 0.7;
+  const nz = Math.sqrt(1 - ny * ny);
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute([0, ny, nz, 0, ny, nz, 0, ny, nz, 0, ny, nz], 3));
+  const uv = new THREE.Float32BufferAttribute(8, 2);
+  geometry.setAttribute('uv', uv);
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+
+  const plane = new THREE.Mesh(geometry, material);
+  plane.customDepthMaterial = depthMaterial;
+  plane.castShadow = true;
+  plane.receiveShadow = true;
+
+  const { w: fw, d: fd } = subject.footprint;
+  const round = id === 'dog' || id === 'cat' || id === 'baby';
+  const decal = new THREE.Mesh(decalGeometry, decalMaterial);
+  decal.userData.fixedShadow = true;
+  decal.scale.set(round ? Math.max(fw, fd) * 0.62 : fw * 0.9, 1, round ? Math.max(fw, fd) * 0.5 : fd * 0.85);
+  decal.position.y = 0.006;
+  decal.renderOrder = 1;
+
+  const group = new THREE.Group();
+  group.add(decal, plane);
   group.name = id;
   group.userData.subjectId = id;
+
+  /** @type {Live} */
+  const record = { group, plane, geometry, uv, tiles: entry.tiles, phase: (id.length * 1.37 + live.size * 0.73) % BLINK_EVERY, key: -1 };
+  setFrame(record, 'front', false);
+  record.key = 0;
+  live.add(record);
   return group;
 }
+
+/** The shared sprite atlas, for debugging. */
+export const atlasCanvas = canvas;
