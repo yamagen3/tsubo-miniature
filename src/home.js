@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ROOM_KINDS, TSUBO_SIDE, housingFloorAreaM2 } from './data.js';
 import { FIGURE_GAP, packFigures, rowInFront } from './layout.js';
 import { DOOR_H, addFittings, roomFloorY, roomsBeside } from './fixtures.js';
+import { scatterFigures } from './scatter.js';
 import {
   PLATE_TOP,
   PLATE_Y,
@@ -98,9 +99,11 @@ const SHADOWLESS = new Set(['glass', 'pane', 'ceilingLine']);
 export function buildHome(housing, mats) {
   const group = new THREE.Group();
   const floor1 = housing.floors[0];
-  // Figures stand in the largest room of the ground floor.
-  let largest = floor1.rooms[0];
-  for (const room of floor1.rooms) {
+  // リビングに集合: figures gather in the ground floor's living room, the largest room when it has none.
+  const living = floor1.rooms.filter((room) => room.kind === 'living');
+  const pool = living.length ? living : floor1.rooms;
+  let largest = pool[0];
+  for (const room of pool) {
     if (room.w * room.d > largest.w * largest.d) largest = room;
   }
   let floorY = 0;
@@ -626,35 +629,68 @@ export function clearRects(room, blocked) {
 }
 
 /**
- * Packs the figures into the part of the figure room clear of fixtures and door leaves that
- * holds the most of them; any that do not fit stand in a row in front of the home.
+ * Stands the figures in the home. 'gather' (リビングに集合) packs them into the part of the figure
+ * room clear of fixtures and door leaves that holds the most of them. 'scatter' (部屋に散らばる)
+ * spreads them over the rooms by scatter.js's room patterns. Either way, any that find no
+ * space stand in a row in front of the home.
  * @param {Home} home
  * @param {string[]} ids
  * @param {(group: THREE.Object3D) => void} onRemove
+ * @param {import('./data.js').Placement} placement
  * @returns {THREE.Object3D[]} figures created by this call
  */
-export function placeHomeFigures(home, ids, onRemove) {
+export function placeHomeFigures(home, ids, onRemove, placement) {
   const list = footprints(ids);
-  const { rect, packed } = packBest(list, clearRects(home.figureRoom, home.figureBlocked));
+  /** @type {{ x: number, y: number, z: number, yaw: number }[]} */
   const spots = new Array(ids.length);
-  for (const spot of packed.placed) {
-    spots[spot.index] = {
-      x: home.figureOrigin.x + rect.minX + spot.x,
-      y: home.figureOrigin.y,
-      z: home.figureOrigin.z + rect.minZ + spot.z,
-    };
+  /** @type {number[]} */
+  let homeless = [];
+  if (placement.mode === 'scatter') {
+    const found = scatterFigures(
+      home.floors.map((level) => level.floor),
+      home.floors.map((level) => level.blocked),
+      ids,
+      list,
+      placement.seed,
+      ROOM_INSET,
+    );
+    found.forEach((spot, index) => {
+      if (!spot) {
+        homeless.push(index);
+        return;
+      }
+      const origin = home.floors[spot.floor].group.position;
+      spots[index] = {
+        x: origin.x + spot.x,
+        y: origin.y + FLOOR_TOP + roomFloorY(spot.room, { drop: ENTRY_DROP }),
+        z: origin.z + spot.z,
+        yaw: spot.yaw,
+      };
+    });
+  } else {
+    const { rect, packed } = packBest(list, clearRects(home.figureRoom, home.figureBlocked));
+    for (const spot of packed.placed) {
+      spots[spot.index] = {
+        x: home.figureOrigin.x + rect.minX + spot.x,
+        y: home.figureOrigin.y,
+        z: home.figureOrigin.z + rect.minZ + spot.z,
+        yaw: 0,
+      };
+    }
+    homeless = packed.overflow.map((spot) => spot.index);
   }
-  if (packed.overflow.length) {
-    const items = packed.overflow.map((spot) => list[spot.index]);
-    const row = rowInFront(items, 0, home.frontZ);
-    packed.overflow.forEach((spot, index) => {
-      spots[spot.index] = { x: row[index].x, y: 0, z: row[index].z };
+  if (homeless.length) {
+    const row = rowInFront(homeless.map((index) => list[index]), 0, home.frontZ);
+    homeless.forEach((index, i) => {
+      spots[index] = { x: row[i].x, y: 0, z: row[i].z, yaw: 0 };
     });
   }
   const synced = syncSlots(home.slots, home.group, ids, spots, onRemove);
   home.slots = synced.slots;
-  // placeEyeFigures may have turned them toward the eye.
-  for (const slot of home.slots) slot.group.rotation.y = 0;
+  // Also undoes placeEyeFigures turning them toward the eye.
+  home.slots.forEach((slot, index) => {
+    slot.group.rotation.y = spots[index].yaw;
+  });
   return synced.born;
 }
 

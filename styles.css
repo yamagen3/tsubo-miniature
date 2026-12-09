@@ -799,3 +799,14 @@ body.is-eye #stage canvas:active {
 .plan__minor {
   fill: var(--ink-sub);
 }
+
+.fold__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-sub);
+}
+
+#place-shuffle {
+  align-self: flex-start;
+}

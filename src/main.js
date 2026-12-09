@@ -22,6 +22,7 @@ import {
  *   showTsuboGrid: boolean,
  *   counts: Record<SubjectId, number>,
  *   eye: import('./data.js').Eye | null,
+ *   placement: import('./data.js').Placement,
  * }} AppState
  * eye: first-person room in 住まい mode; null when looking down at the model.
  */
@@ -59,6 +60,7 @@ export function createState() {
     showTsuboGrid: true,
     counts: { adult: 1, child: 0, baby: 0, dog: 0, cat: 0 },
     eye: null,
+    placement: { mode: 'gather', seed: 1 },
   };
 }
 
@@ -136,6 +138,7 @@ export function toView(state) {
       figures,
       showTsuboGrid: state.showTsuboGrid,
       eye: state.eye,
+      placement: state.placement,
     };
   }
   return {
@@ -259,7 +262,19 @@ function boot() {
   const areaMeta = document.getElementById('area-meta');
   const housingMeta = document.getElementById('housing-meta');
   const figuresMeta = document.getElementById('figures-meta');
-  if (!areaMeta || !housingMeta || !figuresMeta) throw new Error('missing fold headers');
+  const placeGather = document.getElementById('place-gather');
+  const placeScatter = document.getElementById('place-scatter');
+  const placeShuffle = document.getElementById('place-shuffle');
+  const placementMeta = document.getElementById('placement-meta');
+  const placementNote = document.getElementById('placement-note');
+  if (
+    !areaMeta || !housingMeta || !figuresMeta || !placementMeta || !placementNote ||
+    !(placeGather instanceof HTMLButtonElement) ||
+    !(placeScatter instanceof HTMLButtonElement) ||
+    !(placeShuffle instanceof HTMLButtonElement)
+  ) {
+    throw new Error('missing fold controls');
+  }
 
   /**
    * An accordion section like the ones in index.html: closed at first, the title plus a one-line summary.
@@ -436,6 +451,9 @@ function boot() {
   unitM2.addEventListener('click', () => commit(applyUnit(state, 'm2'), { refreshArea: true }));
   unitTsubo.addEventListener('click', () => commit(applyUnit(state, 'tsubo'), { refreshArea: true }));
   gridToggle.addEventListener('click', () => commit({ showTsuboGrid: !state.showTsuboGrid }));
+  placeGather.addEventListener('click', () => commit({ placement: { ...state.placement, mode: 'gather' } }));
+  placeScatter.addEventListener('click', () => commit({ placement: { ...state.placement, mode: 'scatter' } }));
+  placeShuffle.addEventListener('click', () => commit({ placement: { mode: 'scatter', seed: state.placement.seed + 1 } }));
 
   areaInput.addEventListener('input', () => {
     const n = parseArea(areaInput.value);
@@ -571,6 +589,14 @@ function boot() {
     gridToggle.setAttribute('aria-pressed', String(state.showTsuboGrid));
     const housing = HOUSING.find((item) => item.id === state.housingId);
     housingMeta.textContent = housing ? housing.label : '';
+    const scatter = state.placement.mode === 'scatter';
+    placeGather.setAttribute('aria-pressed', String(!scatter));
+    placeScatter.setAttribute('aria-pressed', String(scatter));
+    placeShuffle.hidden = !scatter;
+    placementMeta.textContent = scatter ? '部屋に散らばる' : 'リビングに集合';
+    placementNote.textContent = scatter
+      ? 'キッチンには大人、洋室には子供や猫、玄関には犬。部屋ごとにいそうな顔ぶれが、その部屋らしい向きで立ちます。'
+      : 'みんなリビングに集まります。';
     if (!compare && planBox.dataset.housingId !== state.housingId) {
       planBox.innerHTML = housing ? planMarkup(housing) : '';
       planBox.dataset.housingId = state.housingId;

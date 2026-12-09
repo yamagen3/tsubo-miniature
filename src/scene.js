@@ -116,6 +116,7 @@ export function createStage(container) {
     home: /** @type {Home | null} */ (null),
     areaM2: /** @type {number | null} */ (null),
     figures: /** @type {string[]} */ ([]),
+    placeKey: '',
     framed: false,
   };
   const eyeRig = createEyeRig(renderer, {
@@ -388,8 +389,10 @@ export function createStage(container) {
     if (!housing) throw new Error(`Unknown housingId: ${view.housingId}`);
     const gridOn = view.showTsuboGrid === true;
     const eyeKey = view.eye ? `${view.eye.floor}:${view.eye.room}` : '';
+    const placeKey = `${view.placement.mode}:${view.placement.seed}`;
     const sameHouse = state.mode === 'home' && state.home?.housingId === housing.id;
-    if (sameHouse && state.home.showGrid === gridOn && sameList(figures, state.figures) && eyeKey === eyeRig.key) {
+    const samePlace = placeKey === state.placeKey;
+    if (sameHouse && state.home.showGrid === gridOn && samePlace && sameList(figures, state.figures) && eyeKey === eyeRig.key) {
       return;
     }
     if (!sameHouse) {
@@ -404,7 +407,8 @@ export function createStage(container) {
       setGrid(state.home, gridOn, mats.grid);
       state.home.showGrid = gridOn;
     }
-    const born = placeHomeFigures(state.home, figures, forgetFigure);
+    const born = placeHomeFigures(state.home, figures, forgetFigure, view.placement);
+    state.placeKey = placeKey;
     state.figures = figures.slice();
     if (view.eye) {
       eyeRig.lookFrom(state.home, view.eye, eyeKey);

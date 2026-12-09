@@ -332,8 +332,10 @@ export const housingFloorAreaM2 = (h) => h.floors.reduce((sum, f) => sum + f.w *
 /**
  * What the UI hands the 3D stage.
  * @typedef {{ mode: 'compare', areaM2: number, figures: SubjectId[] }
- *         | { mode: 'home', housingId: string, figures: SubjectId[], showTsuboGrid: boolean, eye: Eye | null }} View
+ *         | { mode: 'home', housingId: string, figures: SubjectId[], showTsuboGrid: boolean, eye: Eye | null, placement: Placement }} View
  * @typedef {{ floor: number, room: number }} Eye
  * eye: first-person viewpoint (index into housing.floors and that floor's rooms); null = the dollhouse view.
+ * @typedef {{ mode: 'gather' | 'scatter', seed: number }} Placement
+ * Figures in a home: 'gather' リビングに集合, 'scatter' 部屋に散らばる (scatter.js), laid out by seed.
  * figures may repeat ids, e.g. ['adult','adult','cat'].
  */
