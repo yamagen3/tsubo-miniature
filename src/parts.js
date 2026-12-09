@@ -35,9 +35,9 @@ export function boldTsubo(formatted) {
   return formatted.replace(/([0-9]+(?:\.[0-9]+)?)坪$/, '<b class="stage-label__tsubo">$1</b>坪');
 }
 
-export function roundedPlate(side) {
-  const visual = Math.max(side, 0.02);
-  return roundedBox(visual, PLATE_H, visual);
+/** A plate side × side, or w × d. */
+export function roundedPlate(w, d = w) {
+  return roundedBox(Math.max(w, 0.02), PLATE_H, Math.max(d, 0.02));
 }
 
 export function roundedBox(width, height, depth) {

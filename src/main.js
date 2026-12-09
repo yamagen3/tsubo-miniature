@@ -1,5 +1,6 @@
 import { createStage } from './scene.js';
 import { DRESS_PATTERNS } from './sprite-art.js';
+import { AREA_EXAMPLES } from './area-examples.js';
 import { planMarkup } from './plan2d.js';
 import {
   HOUSING,
@@ -25,25 +26,11 @@ import {
  *   eye: import('./data.js').Eye | null,
  *   placement: import('./data.js').Placement,
  *   dress: number,
+ *   exampleId: string | null,
  * }} AppState
+ * exampleId: the 身近な広さ the area was last set from (area-examples.js); typing an area clears it.
  * eye: first-person room in 住まい mode; null when looking down at the model.
  */
-
-/**
- * 身近な広さ: everyday spaces from 1坪 to about 100坪, so the area can be set by what it looks like.
- * Sizes are typical ones (court sizes are the official playing areas).
- */
-export const AREA_EXAMPLES = [
-  { label: '畳2枚', m2: TSUBO_M2 },
-  { label: '6畳間', m2: 6 * JO_M2 },
-  { label: '駐車場1台', m2: 2.5 * 5 },
-  { label: 'ワンルーム', m2: 25 },
-  { label: '学校の教室', m2: 8 * 8 },
-  { label: '一戸建て（延床）', m2: 100 },
-  { label: 'バレーボールコート', m2: 18 * 9 },
-  { label: 'テニスコート', m2: 23.77 * 10.97 },
-  { label: '25mプール', m2: 25 * 13 },
-];
 
 const PRESETS = [
   {
@@ -80,6 +67,7 @@ export function createState() {
     eye: null,
     placement: { mode: 'gather', seed: 1 },
     dress: 0,
+    exampleId: null,
   };
 }
 
@@ -164,6 +152,7 @@ export function toView(state) {
   return {
     mode: 'compare',
     areaM2: toM2(state.areaValue, state.areaUnit),
+    exampleId: state.exampleId,
     figures,
     dress: state.dress,
   };
@@ -466,7 +455,7 @@ function boot() {
     button.textContent = `${example.label} ${Math.abs(tsubo - Math.round(tsubo)) < 1e-6 ? '' : '約'}${formatInputValue(Math.round(tsubo * 10) / 10)}坪`;
     button.addEventListener('click', () => {
       const value = state.areaUnit === 'tsubo' ? example.m2 / TSUBO_M2 : example.m2;
-      commit({ areaValue: clampArea(value, state.areaUnit) }, { refreshArea: true });
+      commit({ areaValue: clampArea(value, state.areaUnit), exampleId: example.id }, { refreshArea: true });
     });
     areaExamples.append(button);
   }
@@ -521,7 +510,7 @@ function boot() {
     if (n === null) return;
     const m2 = toM2(n, state.areaUnit);
     if (m2 < AREA_MIN_M2 || m2 > AREA_MAX_M2) return;
-    commit({ areaValue: n });
+    commit({ areaValue: n, exampleId: null });
   });
 
   areaInput.addEventListener('blur', () => {
@@ -535,7 +524,7 @@ function boot() {
       areaInput.value = shown;
       return;
     }
-    commit({ areaValue: clampArea(n, state.areaUnit) });
+    commit({ areaValue: clampArea(n, state.areaUnit), exampleId: null });
     areaInput.value = formatInputValue(state.areaValue);
   });
 
@@ -643,9 +632,8 @@ function boot() {
         ? `${formatInputValue(state.areaValue)}坪 · ${area.m2.toFixed(1)}㎡`
         : `${formatInputValue(state.areaValue)}㎡ · ${area.tsubo.toFixed(1)}坪`;
 
-    const areaM2 = toM2(state.areaValue, state.areaUnit);
     AREA_EXAMPLES.forEach((example, i) => {
-      areaExamples.children[i]?.setAttribute('aria-pressed', String(Math.abs(example.m2 - areaM2) < 0.01));
+      areaExamples.children[i]?.setAttribute('aria-pressed', String(example.id === state.exampleId));
     });
 
     for (const button of housingList.querySelectorAll('.housing')) {

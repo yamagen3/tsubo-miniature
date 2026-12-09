@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { ROOM_KINDS, HOUSING } from './data.js';
-import { buildPlates, compareLabel, moveSlots, plateSpecs, resizePlate, sideOf, spotsForSide } from './plates.js';
+import { CUSTOM_COLOR, buildPlates, compareLabel, fitOverlay, moveSlots, plateSpecs, resizePlate, setPlateExample, sizeOf, spotsForSize } from './plates.js';
+import { exampleById } from './area-examples.js';
 import { azimuthQuarter, buildHome, placeHomeFigures, setCutaway, setGrid } from './home.js';
 import { createEyeRig } from './eyecam.js';
 import { easeInOut, easeOutBack } from './ease.js';
@@ -117,6 +118,7 @@ export function createStage(container) {
     areaM2: /** @type {number | null} */ (null),
     figures: /** @type {string[]} */ ([]),
     dress: 0,
+    exampleId: /** @type {string | null} */ (null),
     placeKey: '',
     framed: false,
   };
@@ -368,16 +370,21 @@ export function createStage(container) {
     const figures = view.figures ?? [];
     if (view.mode === 'compare') {
       const area = Number.isFinite(view.areaM2) ? view.areaM2 : 0;
-      if (state.mode === 'compare' && area === state.areaM2 && sameList(figures, state.figures) && view.dress === state.dress) return;
-      const tweenSize = state.mode === 'compare' && area !== state.areaM2;
+      const exampleId = view.exampleId ?? null;
+      if (
+        state.mode === 'compare' && area === state.areaM2 && exampleId === state.exampleId &&
+        sameList(figures, state.figures) && view.dress === state.dress
+      ) return;
+      const tweenSize = state.mode === 'compare';
       if (state.mode !== 'compare') {
         clearContent();
         state.plates = buildPlates(content, mats);
         state.mode = 'compare';
         state.home = null;
       }
-      const { born, box } = applyCompare(area, figures, tweenSize, view.dress);
+      const { born, box } = applyCompare(area, exampleById(exampleId), figures, tweenSize, view.dress);
       state.areaM2 = area;
+      state.exampleId = exampleId;
       state.figures = figures.slice();
       state.dress = view.dress;
       frameContent(box, true);
@@ -429,43 +436,49 @@ export function createStage(container) {
     renderNow();
   }
 
-  function applyCompare(areaM2, ids, tweenSize, dress) {
+  function applyCompare(areaM2, example, ids, tweenSize, dress) {
     dropJobs((job) => job.name === 'plates');
     const list = footprints(ids);
-    const endSide = sideOf(areaM2);
-    const startSide = state.plates[2].side;
+    const end = sizeOf(areaM2, example);
+    const custom = state.plates[2];
+    const start = { w: custom.w, d: custom.d };
     for (const plate of state.plates) {
       const area = plate.kind === 'custom' ? areaM2 : plate.area;
-      plate.label.element.innerHTML = compareLabel(plate.kind, area);
+      plate.label.element.innerHTML = compareLabel(plate.kind, area, plate.kind === 'custom' ? example?.label : null);
     }
+    setPlateExample(custom, example);
 
     const born = [];
-    const finalSpots = spotsForSide(endSide, list);
+    const finalSpots = spotsForSize(end, list);
     state.plates.forEach((plate, index) => {
       const synced = syncSlots(plate.slots, content, ids, finalSpots[index], forgetFigure, dress);
       plate.slots = synced.slots;
       born.push(...synced.born);
     });
 
-    const paint = (side) => {
-      const specs = plateSpecs(side);
-      const spots = spotsForSide(side, list);
+    const paint = (size) => {
+      const specs = plateSpecs(size);
+      const spots = spotsForSize(size, list);
       specs.forEach((spec, index) => {
         const plate = state.plates[index];
-        plate.side = spec.side;
-        resizePlate(plate.mesh, spec.side);
+        plate.w = spec.w;
+        plate.d = spec.d;
+        resizePlate(plate.mesh, spec);
         plate.mesh.position.set(spec.x, PLATE_Y, 0);
-        plate.label.position.set(spec.x, 0.36, spec.side / 2 + 0.08);
+        plate.label.position.set(spec.x, 0.36, spec.d / 2 + 0.08);
+        if (plate.overlay) fitOverlay(plate.overlay, spec.x, spec);
         moveSlots(plate.slots, spots[index]);
       });
     };
 
-    paint(endSide);
+    paint(end);
     const box = measure();
-    if (tweenSize && !reduced() && Math.abs(startSide - endSide) > 1e-4) {
-      paint(startSide);
+    const changed = Math.abs(start.w - end.w) > 1e-4 || Math.abs(start.d - end.d) > 1e-4;
+    if (tweenSize && changed && !reduced()) {
+      paint(start);
       animate('plates', 300, (t) => {
-        paint(startSide + (endSide - startSide) * easeInOut(t));
+        const k = easeInOut(t);
+        paint({ w: start.w + (end.w - start.w) * k, d: start.d + (end.d - start.d) * k });
       });
     }
     return { born, box };
@@ -731,7 +744,7 @@ function boxCorners(box) {
 /**
  * @typedef {import('./parts.js').Slot} Slot
  * @typedef {import('./home.js').Home} Home
- * @typedef {{ kind: 'm2' | 'tsubo' | 'custom', area: number, side: number, mesh: THREE.Mesh, label: import('three/addons/renderers/CSS2DRenderer.js').CSS2DObject, slots: Slot[] }} Plate
+ * @typedef {{ kind: 'm2' | 'tsubo' | 'custom', area: number, w: number, d: number, mesh: THREE.Mesh, label: import('three/addons/renderers/CSS2DRenderer.js').CSS2DObject, slots: Slot[], overlay: THREE.Mesh | null }} Plate
  */
 
 function createMaterials() {
@@ -740,7 +753,9 @@ function createMaterials() {
   return {
     m2: standard(0xcfe0d8),
     tsubo: standard(0xf3dcc6),
-    custom: standard(0xdcd6ea),
+    custom: standard(CUSTOM_COLOR),
+    // The 身近な広さ floor picture on the custom plate; drawn just above the plate's top, under the figure decals.
+    pattern: standard(0xffffff, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
     grass: standard(0xd7e3c8),
     wall: standard(0xffffff),
     ceiling: standard(0xf7f5f1),

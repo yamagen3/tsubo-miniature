@@ -91,6 +91,18 @@ button {
   display: none;
 }
 
+/* 身近な広さ: the space's name on its own line above the area; a two-line pill gets gentler corners. */
+.stage-label:has(.stage-label__name) {
+  text-align: center;
+  border-radius: 14px;
+}
+
+.stage-label__name {
+  display: block;
+  font-weight: 700;
+  text-align: center;
+}
+
 .stage-label__tsubo {
   color: var(--accent);
   font-weight: 700;
