@@ -1,5 +1,5 @@
 // The cast's pixel art, rendered from the small 3D models in cast-models.js. Pure data, no three.js.
-//   大人: くま (red neckerchief), うさぎ (pearl necklace), きつね (teal scarf), たぬき (waist pouch) in turn by adult index;
+//   大人: くま (red neckerchief), ライオン (bow tie), きつね (teal scarf), たぬき (waist pouch) in turn by adult index;
 //   子供 (herbivores): うさぎ, こじか, ひつじ with satchels; 赤ちゃん: くま cub with a bib; 犬: collar; 猫: ribbon and bell.
 // Each figure is { pal, views } as figures.js bakes it: rows of palette letters ('.' = empty), 1 char = 1 texel.
 // Five views turn the figure in 45° steps (front, q = 3/4 front, side, bq = 3/4 back, back); the three that

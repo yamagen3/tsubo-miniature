@@ -1,6 +1,6 @@
 // The cast as small 3D models (ellipsoids plus pixel stamps) that sprite-model.js renders to pixel art.
 // Built so each species reads at a glance (see DESIGN.md「人形 v5」): its trait breaks the silhouette
-// (bear: round ears and a pale, jutting muzzle; rabbit: long ears and big hind feet; dog: floppy ears and
+// (bear: round ears and a pale, jutting muzzle; lion: a mane; rabbit: long ears and big hind feet; dog: floppy ears and
 // a long muzzle with a blaze; cat: pointed ears, a raised tail and tabby bands), and colour sits where
 // the species carries it (pale muzzle and chest, darker paws, pink inner ears).
 // Units are sprite pixels at the adult scale before fitting; the figure faces +Z with its feet at y = 0.
@@ -12,6 +12,7 @@ const COL = {
   rabbit: { fur: '#bfb4a5', pale: '#efe9df', paw: '#e2dbcf', ear: '#d5999a', nose: '#a85d68', mouth: '#7a494e', tail: '#f7f3ec', lid: '#9c9184' },
   dog: { fur: '#c08a4a', pale: '#eedcbc', ear: '#8c5b2d', nose: '#1a1310', collar: '#a03e32', lid: '#7a5530' },
   cat: { fur: '#9c9284', stripe: '#5c534a', pale: '#efe8db', ear: '#dfa3a0', nose: '#c4868a', eye: '#c19a2c', lid: '#5d564d', ribbon: '#c9403e' },
+  lion: { fur: '#c9a25e', pale: '#efe0bf', mane: '#8a5a2b', maneDark: '#6e4421', paw: '#b88f4f', nose: '#5a3a2e', lid: '#6b4a2a', tie: '#2f4a7a', tieDark: '#243a61' },
   fox: { fur: '#c46a32', pale: '#f2e9dc', dark: '#3b2a22', nose: '#1b1310', lid: '#7a4320', scarf: '#2f6f73', scarfDark: '#255a5e' },
   tanuki: { fur: '#8d7458', tip: '#6a5b4c', pale: '#e8dfcf', cheek: '#cfc4b2', dark: '#2f2722', mask: '#3a3029', nose: '#1b1310' },
   fawn: { fur: '#b8743e', pale: '#f1e6d4', spot: '#f6efe2', ear: '#e6b8a8', hoof: '#3a2c24', nose: '#1d1512', lid: '#7c4c28' },
@@ -75,42 +76,45 @@ function bear() {
   return { parts, stamps };
 }
 
-/** うさぎ standing upright, with a pearl necklace. */
-function rabbit() {
-  const C = COL.rabbit;
-  const head = { c: [0, 66.5, 1], r: [8.4, 8.6, 8.8] };
+/** ライオン standing upright: a big scalloped mane framing a short-muzzled face, small round ears, a pale
+ * belly, and a thin tail ending in a dark tuft. Wears a navy bow tie under the chin. */
+function lion() {
+  const C = COL.lion;
+  const head = { c: [0, 67, 2.2], r: [6.8, 6.6, 7] };
+  const muz = { c: [0, 63.4, 8.2], r: [3.9, 3, 3.2] };
+  const streaks = ({ p }) => (Math.sin(Math.atan2(p[1] - 66, p[0]) * 9) > 0.35 ? C.maneDark : C.mane);
   const parts = [
-    { c: [0, 27, -0.5], r: [9, 8.5, 7.8], col: C.fur },
-    { c: [0, 42, 0], r: [8.8, 16.5, 7.8], col: patched(C.fur, C.pale, (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.6 && q[1] < 0.7) },
-    { c: [0, 51, 0.2], r: [8.4, 6.8, 6.8], col: C.fur },
+    { c: [0, 26, -0.5], r: [9, 8.6, 8], col: C.fur },
+    { c: [0, 42, 0], r: [9, 16, 8], col: patched(C.fur, C.pale, (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.58 && q[1] < 0.55 && q[1] > -0.8) },
+    { c: [0, 52, 0.2], r: [9, 6.4, 7], col: C.fur },
+    // the mane: a disc behind the head, scalloped by lobes around its rim
+    { c: [0, 66, -2], r: [12, 12, 7.5], col: streaks },
     { c: head.c, r: head.r, col: C.fur },
-    { c: [0, 26, -8.5], r: [3.8, 3.8, 3.8], col: C.tail },
-    {
-      // pearls on a dark cord, draped onto the upper chest, with a gold clasp bead at the front
-      c: [0, 54.6, 1.6], r: [6.8, 2, 5.8], rot: [0.34, 0, 0],
-      col: ({ q }) => {
-        if (q[2] > 0.72 && Math.abs(q[0]) < 0.2) return '#b88c3e';
-        return Math.floor(((Math.atan2(q[0], q[2]) + Math.PI) / (2 * Math.PI)) * 10) % 2 ? '#5b4d42' : '#fffdf8';
-      },
-    },
+    { c: muz.c, r: muz.r, col: C.pale },
+    // thin tail curving down and back, with a dark tuft
+    { c: [0, 14, -11], r: [1.3, 10, 1.3], rot: [0.7, 0, 0], col: C.fur },
+    { c: [0, 6.4, -17.6], r: [2.2, 2.6, 2.2], col: C.maneDark },
+    // bow tie
+    { c: [0, 56.5, 7.2], r: [1, 1.2, 0.9], col: C.tieDark },
   ];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+    parts.push({ c: [Math.cos(a) * 11.2, 66 + Math.sin(a) * 11.2, -2.6], r: [3.6, 3.6, 4.6], col: i % 2 ? C.mane : C.maneDark });
+  }
   for (const s of [-1, 1]) {
     parts.push(
-      { c: [s * 4.2, 2.4, 2.5], r: [3.4, 2.4, 6.5], col: C.paw },
-      { c: [s * 4.8, 15.5, -0.8], r: [4.6, 11.5, 5.6], col: C.fur },
-      { c: [s * 8.2, 42, 1], r: [2.6, 11.5, 3], rot: [0, 0, s * 0.1], col: C.fur },
-      { c: [s * 9.6, 30.5, 1.6], r: [2.9, 2.8, 3.1], col: C.paw },
-      { c: [s * 3.5, 63, 6.6], r: [3.9, 3.3, 3.5], col: C.pale },
-      {
-        c: [s * 3.6, 82, -1], r: [2.7, 9.5, 2], rot: [-0.06, 0, -s * 0.16],
-        col: ({ q }) => (q[2] > 0.2 && Math.abs(q[0]) < 0.55 && q[1] > -0.75 && q[1] < 0.9 ? C.ear : C.fur),
-      },
+      { c: [s * 4.4, 2.6, 2], r: [3.2, 2.6, 5.6], col: C.paw },
+      { c: [s * 4.6, 15.5, -0.5], r: [4.2, 11.5, 5], col: C.fur },
+      { c: [s * 8.8, 42, 1], r: [2.8, 12, 3.2], rot: [0, 0, s * 0.1], col: C.fur },
+      { c: [s * 10.2, 30, 1.6], r: [2.9, 2.9, 3.2], col: C.paw },
+      { c: [s * 5.2, 72.6, 3], r: [2.2, 2.2, 1.4], col: innerEar(C.fur, C.maneDark, 0.4) },
+      { c: [s * 2.3, 56.5, 6.6], r: [2.2, 1.5, 1], col: C.tie },
     );
   }
   const stamps = [
-    ...eyes(head, [0.43, 0.22, 0.87], { size: 2, iris: '#2a1d1a', shine: '#d8cfc4', lid: C.lid }),
-    noseStamp([0, 64.7, 9.7], [0, 0.2, 1], { col: C.nose, w: 2, h: 1 }),
-    patternStamp([0, 63.1, 9.8], [0, 0.2, 1], ['a'], { a: C.mouth }),
+    ...eyes(head, [0.42, 0.24, 0.88], { size: 2, iris: '#2a1a0e', lid: C.lid }),
+    noseStamp([0, muz.c[1] + muz.r[1] * 0.5, muz.c[2] + muz.r[2] * 0.9], [0, 0.3, 1], { col: C.nose, w: 3, h: 2 }),
+    patternStamp([0, muz.c[1] - muz.r[1] * 0.25, muz.c[2] + muz.r[2] * 0.95], [0, 0.2, 1], ['a'], { a: '#6b4a3a' }),
   ];
   return { parts, stamps };
 }
@@ -410,7 +414,7 @@ function lamb() {
 
 /** Models per subject id; figures of one kind take the next model in turn (see parts.js syncSlots). */
 export const CAST_MODELS = {
-  adult: [bear(), rabbit(), fox(), tanuki()],
+  adult: [bear(), lion(), fox(), tanuki()],
   child: [rabbitKid(), fawn(), lamb()],
   baby: [cub()],
   dog: [dog()],
