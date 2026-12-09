@@ -1,6 +1,6 @@
 // The cast as small 3D models (ellipsoids plus pixel stamps) that sprite-model.js renders to pixel art.
 // Built so each species reads at a glance (see DESIGN.md「人形 v5」): its trait breaks the silhouette
-// (bear: round ears and a pale, jutting muzzle; lion: a mane; rabbit: long ears and big hind feet; dog: floppy ears and
+// (bear: round ears and a pale, jutting muzzle; lion: a mane; squirrel: a tall bushy tail; mouse: big round ears; dog: floppy ears and
 // a long muzzle with a blaze; cat: pointed ears, a raised tail and tabby bands), and colour sits where
 // the species carries it (pale muzzle and chest, darker paws, pink inner ears).
 // Units are sprite pixels at the adult scale before fitting; the figure faces +Z with its feet at y = 0.
@@ -9,14 +9,14 @@ import { eyeStamp, noseStamp, patternStamp } from './sprite-model.js';
 
 const COL = {
   bear: { fur: '#7b5a3c', pale: '#c8a47a', paw: '#4b3627', ear: '#4d3829', nose: '#1b1310', lid: '#3e2e22' },
-  rabbit: { fur: '#bfb4a5', pale: '#efe9df', paw: '#e2dbcf', ear: '#d5999a', nose: '#a85d68', mouth: '#7a494e', tail: '#f7f3ec', lid: '#9c9184' },
   dog: { fur: '#c08a4a', pale: '#eedcbc', ear: '#8c5b2d', nose: '#1a1310', collar: '#a03e32', lid: '#7a5530' },
   cat: { fur: '#9c9284', stripe: '#5c534a', pale: '#efe8db', ear: '#dfa3a0', nose: '#c4868a', eye: '#c19a2c', lid: '#5d564d', ribbon: '#c9403e' },
   lion: { fur: '#c9a25e', pale: '#efe0bf', mane: '#8a5a2b', maneDark: '#6e4421', paw: '#b88f4f', nose: '#5a3a2e', lid: '#6b4a2a', tie: '#2f4a7a', tieDark: '#243a61' },
   fox: { fur: '#c46a32', pale: '#f2e9dc', dark: '#3b2a22', nose: '#1b1310', lid: '#7a4320', scarf: '#2f6f73', scarfDark: '#255a5e' },
+  piglet: { skin: '#e9aba3', pale: '#f4cdc5', snout: '#f0b5ae', ear: '#d98583', hoof: '#7a5048', nostril: '#8a4a4c', lid: '#a86a68' },
+  squirrel: { fur: '#b2632f', pale: '#f1e2c8', tail: '#a5572a', tailTip: '#bd7442', dark: '#5a3320', ear: '#dba28c', nose: '#3a2520', lid: '#6e3a1c' },
+  mouse: { fur: '#9b958c', pale: '#ece6dc', paw: '#e4c3bf', ear: '#e3a7a5', nose: '#d07f86', tail: '#dcaaa6', lid: '#5e5852' },
   tanuki: { fur: '#8d7458', tip: '#6a5b4c', pale: '#e8dfcf', cheek: '#cfc4b2', dark: '#2f2722', mask: '#3a3029', nose: '#1b1310' },
-  fawn: { fur: '#b8743e', pale: '#f1e6d4', spot: '#f6efe2', ear: '#e6b8a8', hoof: '#3a2c24', nose: '#1d1512', lid: '#7c4c28' },
-  lamb: { wool: '#f1ead9', woolShade: '#ddd3bd', skin: '#d8b996', muzzle: '#e6cfb3', ear: '#e7a9a3', hoof: '#5a463a', nose: '#8a5a52', lid: '#8c6d52' },
 };
 
 /** A point on an axis-aligned ellipsoid in direction u, and the surface normal there. */
@@ -29,6 +29,21 @@ function onSurface(c, r, u) {
 /** Colour for a furry part with a lighter patch where `test` holds (chest, belly, muzzle, socks). */
 const patched = (fur, pale, test) => ({ q }) => (test(q) ? pale : fur);
 const innerEar = (fur, inner, size = 0.45) => ({ q }) => (q[2] > 0.2 && q[0] * q[0] + (q[1] + 0.1) ** 2 < size ? inner : fur);
+/** A smooth tube through [x, y, z, radius] points: spheres stepped closely enough along each segment to merge. */
+function tube(points, col) {
+  const parts = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / (Math.min(a[3], b[3]) * 0.5)));
+    for (let k = 0; k < n; k++) {
+      const [x, y, z, r] = a.map((v, j) => v + (b[j] - v) * (k / n));
+      parts.push({ c: [x, y, z], r: [r, r, r], col });
+    }
+  }
+  const [x, y, z, r] = points.at(-1);
+  parts.push({ c: [x, y, z], r: [r, r, r], col });
+  return parts;
+}
 /** A downward-pointing triangle on a thin plate (neckerchief). */
 const triangle = (col) => ({ q }) => (Math.abs(q[0]) < (q[1] + 1) / 2 ? col : null);
 
@@ -296,7 +311,7 @@ function tanuki() {
   return { parts, stamps };
 }
 
-/** Child body shared by the herbivore children (65-row scale): legs, feet, hips, torso, arms and a satchel
+/** Child body shared by the children (65-row scale): legs, feet, hips, torso, arms and a satchel
  * with shoulder straps. `sp` gives the species' colours; returns parts the species adds its head and tail to. */
 function childBody(sp) {
   const tone = (c, hit) => (typeof c === 'function' ? c(hit) : c);
@@ -320,94 +335,81 @@ function childBody(sp) {
   return parts;
 }
 
-/** うさぎ child: long upright ears, pale cheeks, big feet, a cotton tail; red satchel. */
-function rabbitKid() {
-  const C = COL.rabbit;
-  const head = { c: [0, 50, 1], r: [8.4, 8, 8.2] };
+/** こぶた child (piglet): pink skin, a flat round snout with two nostrils, ears flopped forward, a curly tail;
+ * red satchel. */
+function piglet() {
+  const C = COL.piglet;
+  const head = { c: [0, 50, 1], r: [8.2, 7.6, 7.8] };
+  const snout = { c: [0, 47.6, 8.4], r: [3.4, 2.7, 1.9] };
   const parts = [
-    ...childBody({ fur: C.fur, pale: C.pale, paw: C.paw, belly: (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.55 && q[1] < 0.6, foot: [3.4, 2.2, 5.8], strap: '#8c2f2b', pack: '#b5413a', flap: '#c75249' }),
-    { c: head.c, r: head.r, col: C.fur },
-    { c: [0, 19, -7.6], r: [3.4, 3.4, 3.4], col: C.tail },
+    ...childBody({ fur: C.skin, pale: C.pale, paw: C.hoof, belly: (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.55 && q[1] < 0.6, leg: [3.4, 11, 4.2], foot: [3, 2.4, 4.2], strap: '#8c2f2b', pack: '#b5413a', flap: '#c75249' }),
+    { c: head.c, r: head.r, col: C.skin },
+    { c: snout.c, r: snout.r, col: ({ q }) => (q[2] > 0.55 ? C.snout : C.skin) },
+    // a curly tail: three beads in a loop under the satchel
+    { c: [0.9, 18.4, -7.3], r: [1.2, 1.2, 1.2], col: C.skin },
+    { c: [-0.5, 19.6, -7.9], r: [1.1, 1.1, 1.1], col: C.skin },
+    { c: [0.7, 20.6, -8.1], r: [1, 1, 1], col: C.skin },
   ];
   for (const s of [-1, 1]) {
     parts.push(
-      { c: [s * 3.3, 47.4, 6.4], r: [3.5, 3, 3.1], col: C.pale },
-      {
-        c: [s * 3.3, 63, -0.6], r: [2.5, 7.4, 1.8], rot: [-0.06, 0, -s * 0.15],
-        col: ({ q }) => (q[2] > 0.2 && Math.abs(q[0]) < 0.55 && q[1] > -0.75 && q[1] < 0.9 ? C.ear : C.fur),
-      },
+      { c: [s * 3.6, 46.4, 6.2], r: [2.6, 2.2, 2.2], col: C.pale },
+      { c: [s * 5, 57, 2.4], r: [3, 3.4, 1.2], rot: [-0.75, 0, -s * 0.35], col: innerEar(C.skin, C.ear, 0.4) },
     );
   }
   const stamps = [
-    ...eyes(head, [0.43, 0.2, 0.87], { size: 2, iris: '#2a1d1a', shine: '#d8cfc4', lid: C.lid }),
-    noseStamp([0, 48.9, 9.4], [0, 0.2, 1], { col: C.nose, w: 2, h: 1 }),
+    ...eyes(head, [0.44, 0.24, 0.86], { size: 2, iris: '#2a1a18', lid: C.lid }),
+    patternStamp([0, snout.c[1], snout.c[2] + snout.r[2]], [0, 0, 1], ['a.a'], { a: C.nostril }),
   ];
   return { parts, stamps };
 }
 
-/** こじか (fawn): big ears held out to the sides, a short muzzle with a dark nose, white spots down the back,
- * long thin legs with dark hooves, a short white tail; yellow satchel. */
-function fawn() {
-  const C = COL.fawn;
-  const head = { c: [0, 50, 1.2], r: [7.4, 7.4, 7.6] };
-  const muz = { c: [0, 46.4, 8.2], r: [3, 3, 5] };
-  // two rows of spots either side of the spine, on the back half
-  const spots = ({ p, q }) => {
-    if (q[2] > -0.15 || Math.abs(q[0]) < 0.12) return null;
-    const u = p[1] / 5;
-    const v = Math.abs(p[0]) / 3 + (Math.round(u) % 2) * 0.5;
-    const dot = Math.hypot(u - Math.round(u), (v - Math.round(v)) * 0.8) < 0.2;
-    return dot && Math.round(v) >= 1 && Math.round(v) <= 2 ? C.spot : null;
-  };
-  const body = (hit) => spots(hit) ?? C.fur;
+/** りす child (squirrel): a big bushy tail standing up behind the back and curling over at the top, tufted
+ * pointed ears, puffy pale cheeks; yellow satchel. */
+function squirrel() {
+  const C = COL.squirrel;
+  const head = { c: [0, 50, 1.2], r: [7.6, 7.2, 7.6] };
+  const muz = { c: [0, 47.2, 7.2], r: [3.2, 2.8, 3] };
+  const fluff = ({ p }) => (Math.sin(p[0] * 1.1) + Math.sin(p[1] * 0.9) + Math.sin(p[2] * 1.1) > 1.1 ? C.tailTip : C.tail);
   const parts = [
-    ...childBody({ fur: C.fur, pale: C.pale, paw: C.hoof, body, hip: body, leg: [2.9, 11, 3.6], foot: [2.6, 2.4, 3.6], strap: '#a07a1e', pack: '#d9a62c', flap: '#e8b940' }),
+    ...childBody({ fur: C.fur, pale: C.pale, paw: C.dark, belly: (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.5 && q[1] < 0.65, strap: '#a07a1e', pack: '#d9a62c', flap: '#e8b940' }),
     { c: head.c, r: head.r, col: C.fur },
-    // a long muzzle, fawn on top with a pale chin; a pale patch on the throat
-    { c: muz.c, r: muz.r, col: ({ q }) => (q[1] < -0.45 ? C.pale : C.fur) },
-    { c: [0, 42.4, 4.2], r: [3.2, 2.6, 2.4], col: C.pale },
-    { c: [0, 24, -7.4], r: [2.4, 3, 2], rot: [0.4, 0, 0], col: C.pale },
+    { c: muz.c, r: muz.r, col: ({ q }) => (q[1] < -0.2 ? C.pale : C.fur) },
   ];
+  // the tail: beads from the rump back and up, then over toward the head
+  parts.push(...tube([[0, 18, -9, 3], [0, 22, -13, 4.2], [0, 29, -15.6, 5], [0, 37, -16.4, 5.4], [0, 45, -15.6, 5.4], [0, 52, -12.8, 5], [0, 56.6, -9, 4.4], [0, 58, -5.2, 3.4]], fluff));
   for (const s of [-1, 1]) {
-    parts.push({
-      c: [s * 9, 55, -0.5], r: [2.3, 5.4, 1.3], rot: [0, 0, -s * 1.0],
-      col: ({ q }) => (q[2] > 0.2 && Math.abs(q[0]) < 0.55 && Math.abs(q[1]) < 0.75 ? C.ear : C.fur),
-    });
+    parts.push(
+      { c: [s * 4.2, 46.6, 5.2], r: [3, 2.6, 2.6], col: C.pale },
+      { c: [s * 4.4, 58.4, -0.4], r: [1.9, 3.6, 1.3], rot: [0, 0, -s * 0.22], col: innerEar(C.fur, C.ear, 0.35) },
+      { c: [s * 5.2, 61.6, -0.6], r: [1, 1.7, 0.9], rot: [0, 0, -s * 0.22], col: C.dark },
+    );
   }
   const stamps = [
-    ...eyes(head, [0.45, 0.18, 0.87], { size: 2, iris: '#1a1210', lid: C.lid }),
-    noseStamp([0, muz.c[1] + muz.r[1] * 0.4, muz.c[2] + muz.r[2] * 0.88], [0, 0.3, 1], { col: C.nose, w: 3, h: 2 }),
+    ...eyes(head, [0.45, 0.22, 0.86], { size: 2, iris: '#1a1210', shine: '#f4ead8', lid: C.lid }),
+    noseStamp([0, muz.c[1] + muz.r[1] * 0.45, muz.c[2] + muz.r[2] * 0.88], [0, 0.35, 1], { col: C.nose, w: 2, h: 1 }),
   ];
   return { parts, stamps };
 }
 
-/** ひつじ child (lamb): a woolly lumpy body and topknot, a bare tan face and ears held out sideways, tan
- * legs and hands below the wool; blue satchel. */
-function lamb() {
-  const C = COL.lamb;
-  const head = { c: [0, 50, 1.4], r: [6.8, 7.2, 7] };
-  const wool = ({ p }) => (Math.sin(p[0] * 1.3) + Math.sin(p[1] * 1.25) + Math.sin(p[2] * 1.3) > 1.1 ? C.woolShade : C.wool);
+/** ねずみ child (mouse): big round ears held out to the sides, a pointed snout with a pink nose, a long bare
+ * tail trailing along the floor; blue satchel. */
+function mouse() {
+  const C = COL.mouse;
+  const head = { c: [0, 49.6, 1.2], r: [7.2, 7, 7.2] };
+  const snout = { c: [0, 47.4, 7.4], r: [3.4, 3, 4.6] };
   const parts = [
-    ...childBody({ fur: C.wool, body: wool, hip: wool, pale: C.wool, paw: C.hoof, legCol: ({ q }) => (q[1] > 0.1 ? C.wool : C.skin), armCol: ({ q }) => (q[1] > -0.2 ? C.wool : C.skin), leg: [3.4, 11, 4.2], foot: [2.8, 2.4, 4], strap: '#36566b', pack: '#4f7189', flap: '#5d8199' }),
-    { c: head.c, r: head.r, col: ({ q }) => (q[2] > 0.05 && q[1] < 0.3 ? C.skin : C.wool) },
-    { c: [0, 46.8, 6.8], r: [3.4, 3, 3.3], col: C.muzzle },
-    // a curly topknot and a ruff of wool where the neck meets the shoulders
-    { c: [-1.8, 56.2, 0.8], r: [3, 2.8, 3], col: wool },
-    { c: [1.8, 56.6, 0], r: [3, 2.8, 3], col: wool },
-    { c: [0, 55.6, 2.6], r: [2.6, 2.4, 2.4], col: C.wool },
-    { c: [0, 42.4, 0], r: [8.6, 3.4, 7], col: wool },
+    ...childBody({ fur: C.fur, pale: C.pale, paw: C.paw, belly: (q) => q[2] > 0.3 && Math.abs(q[0]) < 0.55 && q[1] < 0.6, foot: [3, 2.2, 5.4], strap: '#36566b', pack: '#4f7189', flap: '#5d8199' }),
+    { c: head.c, r: head.r, col: C.fur },
+    { c: snout.c, r: snout.r, col: ({ q }) => (q[1] < -0.15 ? C.pale : C.fur) },
   ];
+  // the tail: thin beads from the rump down to the floor, then curving out to one side
+  parts.push(...tube([[0, 18, -8.2, 1.3], [0, 10.5, -12, 1.1], [0, 3.4, -15.8, 1], [0, 1.2, -19.6, 0.95], [1.6, 1.2, -23.4, 0.9], [4.6, 1.2, -24.8, 0.85], [7, 1.2, -24, 0.8]], C.tail));
   for (const s of [-1, 1]) {
-    parts.push(
-      // lumps that break the outline: shoulders and hips
-      { c: [s * 6.4, 36, 0], r: [3.4, 3.6, 4.6], col: wool },
-      { c: [s * 6, 22, -1.5], r: [3.4, 3.6, 4.6], col: wool },
-      { c: [s * 8.4, 51.6, 0], r: [3.8, 1.7, 2.1], rot: [0, 0, s * 0.25], col: ({ q }) => (q[2] > 0.2 && Math.abs(q[1]) < 0.5 && Math.abs(q[0]) < 0.6 ? C.ear : C.skin) },
-    );
+    parts.push({ c: [s * 7.2, 57.2, -0.6], r: [4.6, 4.6, 1.2], rot: [0, -s * 0.35, -s * 0.2], col: innerEar(C.fur, C.ear, 0.5) });
   }
   const stamps = [
-    ...eyes(head, [0.44, 0.15, 0.88], { size: 2, iris: '#211816', lid: C.lid }),
-    noseStamp([0, 47.6, 9.9], [0, 0.3, 1], { col: C.nose, w: 2, h: 1 }),
+    ...eyes(head, [0.44, 0.2, 0.87], { size: 2, iris: '#161210', lid: C.lid }),
+    noseStamp([0, snout.c[1] + snout.r[1] * 0.2, snout.c[2] + snout.r[2] * 0.96], [0, 0.15, 1], { col: C.nose, w: 2, h: 2 }),
   ];
   return { parts, stamps };
 }
@@ -415,7 +417,7 @@ function lamb() {
 /** Models per subject id; figures of one kind take the next model in turn (see parts.js syncSlots). */
 export const CAST_MODELS = {
   adult: [bear(), lion(), fox(), tanuki()],
-  child: [rabbitKid(), fawn(), lamb()],
+  child: [piglet(), squirrel(), mouse()],
   baby: [cub()],
   dog: [dog()],
   cat: [cat()],

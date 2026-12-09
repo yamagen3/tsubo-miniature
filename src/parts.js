@@ -148,7 +148,7 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
     list.push(slot);
     pool.set(key, list);
   }
-  // Figures of one kind take its models in turn by their order in the list (大人: くま, うさぎ, きつね, たぬき, くま…).
+  // Figures of one kind take its models in turn by their order in the list (大人: くま, ライオン, きつね, たぬき, くま…).
   /** @type {Map<string, number>} */
   const seen = new Map();
   /** @type {Slot[]} */
