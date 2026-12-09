@@ -4,9 +4,9 @@
 // All sprites live in ONE module-level atlas that all figures share (one texture, one material, never disposed).
 import * as THREE from 'three';
 import { subjectById } from './data.js';
-import { ADULT_VARIANTS, spriteArt } from './sprite-art.js';
+import { spriteArt, variantCount } from './sprite-art.js';
 
-const ATLAS = 512;
+const ATLAS = 1024;
 const canvas = document.createElement('canvas');
 canvas.width = canvas.height = ATLAS;
 const ctx = canvas.getContext('2d', { willReadFrequently: false });
@@ -221,11 +221,11 @@ export function pruneFigures() {
   }
 }
 
-/** @param {import("./data.js").SubjectId} id @param {number} [variant] which adult (0 くま, 1 うさぎ) @returns {THREE.Group} */
+/** @param {import("./data.js").SubjectId} id @param {number} [variant] which model of that kind (see cast-models.js CAST_MODELS) @returns {THREE.Group} */
 export function createFigure(id, variant = 0) {
   const subject = subjectById(id);
   if (!subject) throw new Error(`unknown subject: ${id}`);
-  const entry = bakeSubject(subject, id === 'adult' ? variant % ADULT_VARIANTS : 0);
+  const entry = bakeSubject(subject, variant % variantCount(id));
   const texel = subject.height / entry.h;
   const w = entry.w * texel;
   const h = entry.h * texel;

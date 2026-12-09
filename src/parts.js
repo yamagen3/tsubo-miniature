@@ -4,7 +4,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFigure } from './figures.js';
-import { ADULT_VARIANTS } from './sprite-art.js';
+import { variantCount } from './sprite-art.js';
 import { formatArea, subjectById } from './data.js';
 
 export const PLATE_H = 0.08;
@@ -148,8 +148,9 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
     list.push(slot);
     pool.set(key, list);
   }
-  // Adults alternate くま, うさぎ, くま, うさぎ by their order in the list; the others have one look.
-  let adults = 0;
+  // Figures of one kind take its models in turn by their order in the list (大人: くま, うさぎ, きつね, たぬき, くま…).
+  /** @type {Map<string, number>} */
+  const seen = new Map();
   /** @type {Slot[]} */
   const slots = [];
   /** @type {THREE.Object3D[]} */
@@ -157,7 +158,9 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i];
     const spot = spots[i];
-    const variant = id === 'adult' ? adults++ % ADULT_VARIANTS : 0;
+    const nth = seen.get(id) ?? 0;
+    seen.set(id, nth + 1);
+    const variant = nth % variantCount(id);
     const existing = pool.get(`${id}:${variant}`)?.shift();
     if (existing) {
       existing.group.position.set(spot.x, spot.y, spot.z);
