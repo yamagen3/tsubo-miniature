@@ -256,25 +256,43 @@ function boot() {
     throw new Error('missing panel controls');
   }
 
-  const planSection = document.createElement('section');
-  planSection.setAttribute('aria-labelledby', 'plan-label');
-  const planHeading = document.createElement('h2');
-  planHeading.className = 'section-label';
-  planHeading.id = 'plan-label';
-  planHeading.textContent = '間取り図';
+  const areaMeta = document.getElementById('area-meta');
+  const housingMeta = document.getElementById('housing-meta');
+  const figuresMeta = document.getElementById('figures-meta');
+  if (!areaMeta || !housingMeta || !figuresMeta) throw new Error('missing fold headers');
+
+  /**
+   * An accordion section like the ones in index.html: closed at first, the title plus a one-line summary.
+   * @param {string} title
+   */
+  function createFold(title) {
+    const fold = document.createElement('details');
+    fold.className = 'fold';
+    const head = document.createElement('summary');
+    head.className = 'fold__head';
+    const titleEl = document.createElement('span');
+    titleEl.className = 'fold__title';
+    titleEl.textContent = title;
+    const meta = document.createElement('span');
+    meta.className = 'fold__meta';
+    head.append(titleEl, meta);
+    const body = document.createElement('div');
+    body.className = 'fold__body';
+    fold.append(head, body);
+    return { fold, meta, body };
+  }
+
+  const plan = createFold('間取り図');
   const planBox = document.createElement('div');
-  planSection.append(planHeading, planBox);
+  plan.body.append(planBox);
 
   // 一人称で見る: an on/off toggle (largest 1F room) and one chip per room to stand in.
-  const eyeSection = document.createElement('section');
-  eyeSection.className = 'eye-section';
-  eyeSection.setAttribute('aria-labelledby', 'eye-label');
+  const eye = createFold('視点');
   const eyeToggle = document.createElement('button');
   eyeToggle.type = 'button';
   eyeToggle.className = 'toggle';
   eyeToggle.id = 'eye-toggle';
   const eyeToggleText = document.createElement('span');
-  eyeToggleText.id = 'eye-label';
   eyeToggleText.textContent = '一人称で見る';
   const eyeTrack = document.createElement('span');
   eyeTrack.className = 'toggle__track';
@@ -287,8 +305,8 @@ function boot() {
   eyeRoomList.className = 'eye-rooms';
   eyeRoomList.setAttribute('role', 'group');
   eyeRoomList.setAttribute('aria-label', '立つ部屋');
-  eyeSection.append(eyeToggle, eyeRoomList);
-  homeSection.append(eyeSection, planSection);
+  eye.body.append(eyeToggle, eyeRoomList);
+  homeSection.append(eye.fold, plan.fold);
 
   // Top bar while in first person: what you are seeing, and the way back.
   const eyeBar = document.createElement('div');
@@ -458,6 +476,9 @@ function boot() {
     setSheet(!sheetOpen);
   });
   const mobileQuery = window.matchMedia('(max-width: 639px)');
+  // Opening or closing a fold changes the bottom sheet's height, which the stage's insets follow.
+  // 'toggle' does not bubble, so listen in the capture phase.
+  panel.addEventListener('toggle', syncInsets, true);
   panel.addEventListener('transitionend', (event) => {
     if (event.target !== panel) return;
     syncInsets();
@@ -538,6 +559,10 @@ function boot() {
     convM2.textContent = area.m2.toFixed(2);
     convTsubo.textContent = area.tsubo.toFixed(2);
     convJo.textContent = area.jo.toFixed(2);
+    areaMeta.textContent =
+      state.areaUnit === 'tsubo'
+        ? `${formatInputValue(state.areaValue)}坪 · ${area.m2.toFixed(1)}㎡`
+        : `${formatInputValue(state.areaValue)}㎡ · ${area.tsubo.toFixed(1)}坪`;
 
     for (const button of housingList.querySelectorAll('.housing')) {
       if (!(button instanceof HTMLButtonElement)) continue;
@@ -545,6 +570,7 @@ function boot() {
     }
     gridToggle.setAttribute('aria-pressed', String(state.showTsuboGrid));
     const housing = HOUSING.find((item) => item.id === state.housingId);
+    housingMeta.textContent = housing ? housing.label : '';
     if (!compare && planBox.dataset.housingId !== state.housingId) {
       planBox.innerHTML = housing ? planMarkup(housing) : '';
       planBox.dataset.housingId = state.housingId;
@@ -569,6 +595,7 @@ function boot() {
     const viewing = housing && state.eye ? eyeRooms(housing).find((item) => sameEye(item.eye, state.eye)) : null;
     eyeBar.hidden = !viewing;
     document.body.classList.toggle('is-eye', Boolean(viewing));
+    eye.meta.textContent = viewing ? viewing.label : '見下ろし';
     if (viewing) eyePill.textContent = `一人称視点 · ${viewing.label}（${viewing.jo.toFixed(1)}帖） · 目線 1.5m`;
 
     for (const subject of SUBJECTS) {
@@ -583,6 +610,11 @@ function boot() {
       if (minus instanceof HTMLButtonElement) minus.disabled = n <= 0;
       if (plus instanceof HTMLButtonElement) plus.disabled = n >= COUNT_MAX;
     }
+
+    const chosen = SUBJECTS.filter((subject) => (state.counts[subject.id] ?? 0) > 0);
+    figuresMeta.textContent = chosen.length
+      ? chosen.map((subject) => `${subject.label}${state.counts[subject.id]}`).join(' · ')
+      : 'なし';
 
     for (const button of presetList.querySelectorAll('.preset')) {
       if (!(button instanceof HTMLButtonElement)) continue;

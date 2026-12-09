@@ -123,7 +123,7 @@ button {
   z-index: 1;
   top: 16px;
   right: 16px;
-  bottom: 16px;
+  max-height: calc(100% - 32px);
   width: 320px;
   display: flex;
   flex-direction: column;
@@ -149,15 +149,79 @@ button {
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 10px;
 }
 
-.section-label {
-  margin: 0 0 10px;
-  font-size: 12px;
+/* Accordion sections: closed by default; the header shows the current choice. */
+.folds {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.folds[hidden] {
+  display: none;
+}
+
+.fold {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.fold__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.fold__head::-webkit-details-marker {
+  display: none;
+}
+
+.fold__head::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-right: 1.5px solid var(--ink-sub);
+  border-bottom: 1.5px solid var(--ink-sub);
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.18s ease;
+}
+
+.fold[open] > .fold__head::after {
+  transform: translateY(2px) rotate(-135deg);
+}
+
+.fold__title {
+  font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+}
+
+.fold__meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12px;
   color: var(--ink-sub);
+}
+
+.fold__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 12px 14px;
 }
 
 .segment {
@@ -301,16 +365,6 @@ button {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-#home-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-#home-section[hidden] {
-  display: none;
-}
-
 .toggle {
   display: flex;
   align-items: center;
@@ -440,12 +494,6 @@ button {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 700;
-}
-
-.eye-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .eye-rooms {
@@ -616,7 +664,8 @@ body.is-eye #stage canvas:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toggle__knob {
+  .toggle__knob,
+  .fold__head::after {
     transition: none;
   }
 }
