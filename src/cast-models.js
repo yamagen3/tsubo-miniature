@@ -11,8 +11,8 @@ const COL = {
   bear: { fur: '#7b5a3c', pale: '#c8a47a', paw: '#4b3627', ear: '#4d3829', nose: '#1b1310', lid: '#3e2e22' },
   dog: { fur: '#c08a4a', pale: '#eedcbc', ear: '#8c5b2d', nose: '#1a1310', collar: '#a03e32', lid: '#7a5530' },
   cat: { fur: '#9c9284', stripe: '#5c534a', pale: '#efe8db', ear: '#dfa3a0', nose: '#c4868a', eye: '#c19a2c', lid: '#5d564d', ribbon: '#c9403e' },
-  lion: { fur: '#c9a25e', pale: '#efe0bf', mane: '#8a5a2b', maneDark: '#6e4421', paw: '#b88f4f', nose: '#5a3a2e', lid: '#6b4a2a', tie: '#2f4a7a', tieDark: '#243a61' },
-  fox: { fur: '#c46a32', pale: '#f2e9dc', dark: '#3b2a22', nose: '#1b1310', lid: '#7a4320', scarf: '#2f6f73', scarfDark: '#255a5e' },
+  lion: { fur: '#c9a25e', pale: '#efe0bf', mane: '#8a5a2b', maneDark: '#6e4421', paw: '#b88f4f', nose: '#5a3a2e', lid: '#6b4a2a' },
+  fox: { fur: '#c46a32', pale: '#f2e9dc', dark: '#3b2a22', nose: '#1b1310', lid: '#7a4320' },
   piglet: { skin: '#e9aba3', pale: '#f4cdc5', snout: '#f0b5ae', ear: '#d98583', hoof: '#7a5048', nostril: '#8a4a4c', lid: '#a86a68' },
   squirrel: { fur: '#b2632f', pale: '#f1e2c8', tail: '#a5572a', tailTip: '#bd7442', dark: '#5a3320', ear: '#dba28c', nose: '#3a2520', lid: '#6e3a1c' },
   mouse: { fur: '#9b958c', pale: '#ece6dc', paw: '#e4c3bf', ear: '#e3a7a5', nose: '#d07f86', tail: '#dcaaa6', lid: '#5e5852' },
@@ -54,7 +54,7 @@ function eyes(head, u, opts) {
   });
 }
 
-/** くま standing upright, with a red neckerchief. */
+/** くま standing upright. */
 function bear() {
   const C = COL.bear;
   const belly = (q) => q[2] > 0.28 && Math.abs(q[0]) < 0.62 && q[1] < 0.62 && q[1] > -0.8;
@@ -79,20 +79,17 @@ function bear() {
       { c: [s * g.ear[0], g.ear[1], -0.5], r: [g.ear[2], g.ear[2], g.ear[3]], col: innerEar(C.fur, C.ear) },
     );
   }
-  parts.push(
-    { c: [0, 56, 1], r: [9.5, 2.6, 8.6], col: '#a8473d' },
-    { c: [0, 51, 7.8], r: [5.5, 5, 1.6], rot: [-0.08, 0, 0], col: triangle('#9c3f36') },
-  );
   const stamps = [
     ...eyes(head, [0.42, 0.24, 0.88], { size: 2, lid: C.lid }),
     noseStamp([0, muz.c[1] + muz.r[1] * 0.45, muz.c[2] + muz.r[2] * 0.88], [0, 0.35, 1], { col: C.nose, w: 4, h: 2 }),
     patternStamp([0, muz.c[1] - muz.r[1] * 0.2, muz.c[2] + muz.r[2] * 0.95], [0, 0.2, 1], ['a', 'a'], { a: '#3a2a20' }),
   ];
-  return { parts, stamps };
+  const fit = { head, eyeU: [0.42, 0.24, 0.88], neck: { c: [0, 56, 1], r: [9.5, 0, 8.6] }, chestZ: 8.7, waist: { c: [0, 29.5, 0], r: [9.4, 0, 8.3] }, torso: { c: [0, 41, 0], r: [9.2, 19, 9.2] }, paw: [10.6, 27.5, 1.5] };
+  return { parts, stamps, fit };
 }
 
 /** ライオン standing upright: a big scalloped mane framing a short-muzzled face, small round ears, a pale
- * belly, and a thin tail ending in a dark tuft. Wears a navy bow tie under the chin. */
+ * belly, and a thin tail ending in a dark tuft. */
 function lion() {
   const C = COL.lion;
   const head = { c: [0, 67, 2.2], r: [6.8, 6.6, 7] };
@@ -109,8 +106,6 @@ function lion() {
     // thin tail curving down and back, with a dark tuft
     { c: [0, 14, -11], r: [1.3, 10, 1.3], rot: [0.7, 0, 0], col: C.fur },
     { c: [0, 6.4, -17.6], r: [2.2, 2.6, 2.2], col: C.maneDark },
-    // bow tie
-    { c: [0, 56.5, 7.2], r: [1, 1.2, 0.9], col: C.tieDark },
   ];
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
@@ -123,7 +118,6 @@ function lion() {
       { c: [s * 8.8, 42, 1], r: [2.8, 12, 3.2], rot: [0, 0, s * 0.1], col: C.fur },
       { c: [s * 10.2, 30, 1.6], r: [2.9, 2.9, 3.2], col: C.paw },
       { c: [s * 5.2, 72.6, 3], r: [2.2, 2.2, 1.4], col: innerEar(C.fur, C.maneDark, 0.4) },
-      { c: [s * 2.3, 56.5, 6.6], r: [2.2, 1.5, 1], col: C.tie },
     );
   }
   const stamps = [
@@ -131,7 +125,8 @@ function lion() {
     noseStamp([0, muz.c[1] + muz.r[1] * 0.5, muz.c[2] + muz.r[2] * 0.9], [0, 0.3, 1], { col: C.nose, w: 3, h: 2 }),
     patternStamp([0, muz.c[1] - muz.r[1] * 0.25, muz.c[2] + muz.r[2] * 0.95], [0, 0.2, 1], ['a'], { a: '#6b4a3a' }),
   ];
-  return { parts, stamps };
+  const fit = { head, eyeU: [0.42, 0.24, 0.88], frame: '#3b2a22', neck: { c: [0, 56.6, 0.6], r: [7.8, 0, 7] }, chestZ: 7.2, waist: { c: [0, 29.5, -0.3], r: [8.5, 0, 7.6] }, torso: { c: [0, 42, 0], r: [9, 16, 8] }, paw: [10.2, 30, 1.6] };
+  return { parts, stamps, fit };
 }
 
 /** くま cub sitting, with a bib (painted on the body, with a green top band). */
@@ -226,7 +221,7 @@ function cat() {
 
 
 /** きつね standing upright: tall pointed ears with dark backs, a narrow muzzle, white cheeks and bib, dark
- * "stockings", and a big brush tail with a white tip. Wears a teal knitted scarf. */
+ * "stockings", and a big brush tail with a white tip. */
 function fox() {
   const C = COL.fox;
   const head = { c: [0, 66, 1.2], r: [7.6, 7.2, 7.4] };
@@ -241,9 +236,6 @@ function fox() {
     { c: muz.c, r: muz.r, col: ({ q }) => (q[1] > 0.2 ? C.fur : C.pale) },
     // brush tail from the rump, sweeping down and back, white tip
     { c: [0, 15, -12], r: [4.8, 12, 4.8], rot: [0.62, 0, 0], col: ({ q }) => (q[1] < -0.62 ? C.pale : C.fur) },
-    // knitted scarf: a thick ring with ribs, and one end hanging down the chest
-    { c: [0, 56.4, 0.8], r: [9, 3, 7.9], col: ({ p }) => (Math.floor(p[1] * 1.4) % 2 ? C.scarf : C.scarfDark) },
-    { c: [0, 48.5, 7.3], r: [2.7, 6.4, 1.3], rot: [-0.12, 0, 0], col: ({ q }) => (q[1] < -0.7 ? C.scarfDark : C.scarf) },
   ];
   for (const s of [-1, 1]) {
     parts.push(
@@ -267,11 +259,12 @@ function fox() {
     ...eyes(head, [0.42, 0.2, 0.88], { size: 2, iris: '#2a1a0e', lid: C.lid }),
     noseStamp([0, muz.c[1] + muz.r[1] * 0.4, muz.c[2] + muz.r[2] * 0.9], [0, 0.3, 1], { col: C.nose, w: 2, h: 2 }),
   ];
-  return { parts, stamps };
+  const fit = { head, eyeU: [0.42, 0.2, 0.88], frame: '#3b2a22', neck: { c: [0, 56.4, 0.8], r: [9, 0, 7.9] }, chestZ: 6.8, waist: { c: [0, 29.5, -0.3], r: [7.9, 0, 7] }, torso: { c: [0, 42, 0], r: [8.2, 16, 7.2] }, paw: [9.4, 30.6, 1.6] };
+  return { parts, stamps, fit };
 }
 
 /** たぬき standing upright: a chubby body, a dark mask across the eyes under a pale brow, small round dark
- * ears, fluffy cheeks, dark legs, arms and chest band, and a bushy tail with a dark tip. Wears a waist pouch. */
+ * ears, fluffy cheeks, dark legs, arms and chest band, and a bushy tail with a dark tip. */
 function tanuki() {
   const C = COL.tanuki;
   const head = { c: [0, 64, 1.4], r: [8.6, 7.8, 8] };
@@ -290,9 +283,6 @@ function tanuki() {
     { c: head.c, r: head.r, col: face },
     { c: muz.c, r: muz.r, col: C.pale },
     { c: [0, 16, -12.5], r: [5.2, 10, 5.2], rot: [0.62, 0, 0], col: ({ q }) => (q[1] < -0.55 ? C.dark : q[2] < -0.5 ? C.tip : C.fur) },
-    // waist pouch: a belt and a pouch with a flap at the front
-    { c: [0, 29.5, 0.5], r: [10.4, 1.6, 9.1], col: '#5e4128' },
-    { c: [0, 27.4, 8.9], r: [4.8, 3.6, 2.3], col: ({ q }) => (q[1] > 0.25 ? '#6f4a2b' : '#94643a') },
   ];
   for (const s of [-1, 1]) {
     parts.push(
@@ -308,7 +298,124 @@ function tanuki() {
     ...eyes(head, [0.42, 0.12, 0.9], { size: 2, iris: '#0d0907', shine: '#f4ead8', lid: '#0d0907' }),
     noseStamp([0, muz.c[1] + muz.r[1] * 0.45, muz.c[2] + muz.r[2] * 0.9], [0, 0.3, 1], { col: C.nose, w: 3, h: 2 }),
   ];
-  return { parts, stamps };
+  const fit = { head, eyeU: [0.42, 0.12, 0.9], neck: { c: [0, 55.2, 0.6], r: [8.4, 0, 7.4] }, chestZ: 7.2, waist: { c: [0, 29.5, 0.5], r: [10.4, 0, 9.1] }, torso: { c: [0, 40, 0.4], r: [10, 15, 8.8] }, paw: [11, 29.8, 1.8] };
+  return { parts, stamps, fit };
+}
+
+// Adult accessories. Each species gives a `fit`: where things sit on it (head and eye direction, the neck
+// ring, the front of the chest just below it, the waist ring, the torso, the right paw), so any accessory
+// goes on any species. All stay inside the head-and-ears height, so the figure's scale never changes.
+const DECO_COL = {
+  kerchief: '#a8473d', kerchiefDark: '#9c3f36', tie: '#2f4a7a', tieDark: '#243a61', scarf: '#2f6f73', scarfDark: '#255a5e',
+  belt: '#5e4128', pouch: '#94643a', pouchFlap: '#6f4a2b', frame: '#d9b860', pearl: '#fbf6ea', pearlShade: '#b9ab92',
+  bag: '#3f6b4f', bagFlap: '#335a41', strap: '#2c4a37', canvas: '#e6d6b0', band: '#2f4a7a', handle: '#6b4a2e',
+};
+const D = DECO_COL;
+
+/** Red neckerchief: a band round the neck and a triangle hanging on the chest. */
+function neckerchief({ neck, chestZ }) {
+  return { parts: [
+    { c: neck.c, r: [neck.r[0], 2.6, neck.r[2]], col: D.kerchief },
+    { c: [0, neck.c[1] - 5, chestZ - 0.9], r: [5.5, 5, 1.6], rot: [-0.08, 0, 0], col: triangle(D.kerchiefDark) },
+  ] };
+}
+
+/** Navy bow tie under the chin. */
+function bowTie({ neck, chestZ }) {
+  const y = neck.c[1];
+  return { parts: [
+    { c: [0, y, chestZ], r: [1, 1.2, 0.9], col: D.tieDark },
+    ...[-1, 1].map((s) => ({ c: [s * 2.3, y, chestZ - 0.6], r: [2.2, 1.5, 1], col: D.tie })),
+  ] };
+}
+
+/** Teal knitted scarf: a thick ribbed ring and one end hanging down the chest. */
+function scarf({ neck, chestZ }) {
+  return { parts: [
+    { c: [0, neck.c[1], neck.c[2]], r: [neck.r[0], 3, neck.r[2]], col: ({ p }) => (Math.floor(p[1] * 1.4) % 2 ? D.scarf : D.scarfDark) },
+    { c: [0, neck.c[1] - 7.9, chestZ + 0.5], r: [2.7, 6.4, 1.3], rot: [-0.12, 0, 0], col: ({ q }) => (q[1] < -0.7 ? D.scarfDark : D.scarf) },
+  ] };
+}
+
+/** Waist pouch: a belt and a pouch with a flap at the front. */
+function waistPouch({ waist }) {
+  return { parts: [
+    { c: waist.c, r: [waist.r[0], 1.6, waist.r[2]], col: D.belt },
+    { c: [0, waist.c[1] - 2.1, waist.c[2] + waist.r[2] - 0.2], r: [4.8, 3.6, 2.3], col: ({ q }) => (q[1] > 0.25 ? D.pouchFlap : D.pouch) },
+  ] };
+}
+
+/** Round glasses (gold rims, or dark ones where the fur is light): a hollow ring over each eye, a bridge, and arms back along the head. */
+function glasses({ head, eyeU, frame = D.frame }) {
+  const parts = [];
+  let bridge = null;
+  for (const s of [-1, 1]) {
+    const e = onSurface(head.c, head.r, [s * eyeU[0], eyeU[1], eyeU[2]]);
+    const l = Math.hypot(...e.n);
+    const n = e.n.map((v) => v / l);
+    const c = e.at.map((v, i) => v + n[i] * 0.9);
+    parts.push({ c, r: [2.5, 2.5, 0.45], rot: [0, Math.atan2(n[0], n[2]), 0], col: ({ q }) => (q[0] * q[0] + q[1] * q[1] > 0.42 ? frame : null) });
+    const dy = (c[1] - head.c[1]) / head.r[1];
+    const side = head.r[0] * Math.sqrt(Math.max(0, 1 - dy * dy)) + 0.3;
+    parts.push({ c: [s * side, c[1], head.c[2] + head.r[2] * 0.05], r: [0.4, 0.4, head.r[2] * 0.55], col: frame });
+    bridge = c;
+  }
+  parts.push({ c: [0, bridge[1] + 0.3, bridge[2] + 0.4], r: [Math.abs(bridge[0]) - 2.2, 0.35, 0.4], col: frame });
+  return { parts };
+}
+
+/** A string of pearls round the neck, dipping lowest at the front. */
+function pearls({ neck, chestZ }) {
+  const parts = [];
+  for (let i = 0; i < 11; i++) {
+    const a = -1.25 + (i / 10) * 2.5;
+    const front = Math.cos(a);
+    parts.push({
+      c: [Math.sin(a) * (neck.r[0] + 0.3), neck.c[1] - 1.2 - 2.6 * front * front, neck.c[2] + front * (chestZ + 1 - neck.c[2])],
+      r: [1.25, 1.25, 1.25], col: ({ q }) => (q[1] > 0.2 ? D.pearl : D.pearlShade),
+    });
+  }
+  return { parts };
+}
+
+/** Green cross-body bag: a strap from one shoulder across the chest and back to a bag at the other hip (the
+ * side the turned views show). */
+function shoulderBag({ torso, waist }) {
+  return { parts: [
+    { c: torso.c, r: torso.r.map((v) => v + 0.45), col: ({ q }) => (Math.abs(q[0] * 0.55 - q[1] * 0.85 + 0.1) < 0.1 ? D.strap : null) },
+    { c: [-waist.r[0] * 0.5, waist.c[1] - 1.5, waist.c[2] + waist.r[2] * 0.87 + 1.2], r: [3.4, 3.2, 1.4], rot: [0, -0.5, 0], col: ({ q }) => (q[1] > 0.1 ? D.bagFlap : D.bag) },
+  ] };
+}
+
+/** Canvas tote with a navy band, hanging flat-on by its handles from the paw on the side the turned views show. */
+function tote({ paw }) {
+  const [x, y, z] = paw;
+  return { parts: [
+    { c: [-(x + 1), y - 0.8, z + 0.6], r: [2.6, 3, 0.5], col: ({ q }) => (q[0] * q[0] + q[1] * q[1] > 0.45 ? D.handle : null) },
+    { c: [-(x + 1.4), y - 8.6, z + 0.6], r: [4.6, 5.6, 1.6], col: ({ q }) => (q[1] > 0.5 ? D.band : D.canvas) },
+  ] };
+}
+
+/** The accessories in order: each species' first one (くま neckerchief, ライオン bow tie, きつね scarf,
+ * たぬき waist pouch) comes first, then the rest. */
+const DECOS = [neckerchief, bowTie, scarf, waistPouch, glasses, pearls, shoulderBag, tote];
+
+/** How many adult species there are, and how many 小物パターン (accessory patterns) they can be dressed in. */
+export const ADULT_KINDS = 4;
+export const DRESS_PATTERNS = DECOS.length;
+
+/** Every species in every pattern: model pattern * ADULT_KINDS + k is species k (くま・ライオン・きつね・たぬき)
+ * in pattern `pattern`. Pattern 0 gives each species its own accessory; each later pattern shifts who wears
+ * what, so over the eight patterns every species wears every accessory once. */
+function adults() {
+  const species = [bear(), lion(), fox(), tanuki()];
+  return Array.from({ length: ADULT_KINDS * DRESS_PATTERNS }, (_, i) => {
+    const k = i % ADULT_KINDS;
+    const sp = species[k];
+    const pattern = Math.floor(i / ADULT_KINDS);
+    const deco = DECOS[(k + 4 * pattern + Math.floor(pattern / 2)) % DECOS.length](sp.fit);
+    return { parts: [...sp.parts, ...deco.parts], stamps: [...sp.stamps, ...(deco.stamps ?? [])] };
+  });
 }
 
 /** Child body shared by the children (65-row scale): legs, feet, hips, torso, arms and a satchel
@@ -416,7 +523,7 @@ function mouse() {
 
 /** Models per subject id; figures of one kind take the next model in turn (see parts.js syncSlots). */
 export const CAST_MODELS = {
-  adult: [bear(), lion(), fox(), tanuki()],
+  adult: adults(),
   child: [piglet(), squirrel(), mouse()],
   baby: [cub()],
   dog: [dog()],

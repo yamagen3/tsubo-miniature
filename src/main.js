@@ -1,4 +1,5 @@
 import { createStage } from './scene.js';
+import { DRESS_PATTERNS } from './sprite-art.js';
 import { planMarkup } from './plan2d.js';
 import {
   HOUSING,
@@ -23,6 +24,7 @@ import {
  *   counts: Record<SubjectId, number>,
  *   eye: import('./data.js').Eye | null,
  *   placement: import('./data.js').Placement,
+ *   dress: number,
  * }} AppState
  * eye: first-person room in 住まい mode; null when looking down at the model.
  */
@@ -61,6 +63,7 @@ export function createState() {
     counts: { adult: 1, child: 0, baby: 0, dog: 0, cat: 0 },
     eye: null,
     placement: { mode: 'gather', seed: 1 },
+    dress: 0,
   };
 }
 
@@ -136,6 +139,7 @@ export function toView(state) {
       mode: 'home',
       housingId: state.housingId,
       figures,
+      dress: state.dress,
       showTsuboGrid: state.showTsuboGrid,
       eye: state.eye,
       placement: state.placement,
@@ -145,6 +149,7 @@ export function toView(state) {
     mode: 'compare',
     areaM2: toM2(state.areaValue, state.areaUnit),
     figures,
+    dress: state.dress,
   };
 }
 
@@ -436,6 +441,32 @@ function boot() {
     figureList.append(chip);
   }
 
+  // 大人の小物: steps through the accessory patterns (cast-models.js adults()).
+  const dressChip = document.createElement('div');
+  dressChip.className = 'chip chip--dress';
+  const dressLabel = document.createElement('span');
+  dressLabel.className = 'chip__label';
+  dressLabel.textContent = '大人の小物';
+  const dressStepper = document.createElement('div');
+  dressStepper.className = 'stepper';
+  const dressPrev = document.createElement('button');
+  dressPrev.type = 'button';
+  dressPrev.className = 'stepper__btn';
+  dressPrev.textContent = '−';
+  dressPrev.setAttribute('aria-label', '前の小物パターン');
+  const dressCount = document.createElement('span');
+  dressCount.className = 'chip__count';
+  const dressNext = document.createElement('button');
+  dressNext.type = 'button';
+  dressNext.className = 'stepper__btn';
+  dressNext.textContent = '+';
+  dressNext.setAttribute('aria-label', '次の小物パターン');
+  dressPrev.addEventListener('click', () => commit({ dress: Math.max(0, state.dress - 1) }));
+  dressNext.addEventListener('click', () => commit({ dress: Math.min(DRESS_PATTERNS - 1, state.dress + 1) }));
+  dressStepper.append(dressPrev, dressCount, dressNext);
+  dressChip.append(dressLabel, dressStepper);
+  figureList.append(dressChip);
+
   for (const preset of PRESETS) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -636,6 +667,11 @@ function boot() {
       if (minus instanceof HTMLButtonElement) minus.disabled = n <= 0;
       if (plus instanceof HTMLButtonElement) plus.disabled = n >= COUNT_MAX;
     }
+
+    dressCount.textContent = `${state.dress + 1}/${DRESS_PATTERNS}`;
+    dressPrev.disabled = state.dress <= 0;
+    dressNext.disabled = state.dress >= DRESS_PATTERNS - 1;
+    dressChip.hidden = (state.counts.adult ?? 0) === 0;
 
     const chosen = SUBJECTS.filter((subject) => (state.counts[subject.id] ?? 0) > 0);
     figuresMeta.textContent = chosen.length

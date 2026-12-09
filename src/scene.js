@@ -116,6 +116,7 @@ export function createStage(container) {
     home: /** @type {Home | null} */ (null),
     areaM2: /** @type {number | null} */ (null),
     figures: /** @type {string[]} */ ([]),
+    dress: 0,
     placeKey: '',
     framed: false,
   };
@@ -367,7 +368,7 @@ export function createStage(container) {
     const figures = view.figures ?? [];
     if (view.mode === 'compare') {
       const area = Number.isFinite(view.areaM2) ? view.areaM2 : 0;
-      if (state.mode === 'compare' && area === state.areaM2 && sameList(figures, state.figures)) return;
+      if (state.mode === 'compare' && area === state.areaM2 && sameList(figures, state.figures) && view.dress === state.dress) return;
       const tweenSize = state.mode === 'compare' && area !== state.areaM2;
       if (state.mode !== 'compare') {
         clearContent();
@@ -375,9 +376,10 @@ export function createStage(container) {
         state.mode = 'compare';
         state.home = null;
       }
-      const { born, box } = applyCompare(area, figures, tweenSize);
+      const { born, box } = applyCompare(area, figures, tweenSize, view.dress);
       state.areaM2 = area;
       state.figures = figures.slice();
+      state.dress = view.dress;
       frameContent(box, true);
       for (const group of born) popIn(group);
       renderNow();
@@ -392,7 +394,8 @@ export function createStage(container) {
     const placeKey = `${view.placement.mode}:${view.placement.seed}`;
     const sameHouse = state.mode === 'home' && state.home?.housingId === housing.id;
     const samePlace = placeKey === state.placeKey;
-    if (sameHouse && state.home.showGrid === gridOn && samePlace && sameList(figures, state.figures) && eyeKey === eyeRig.key) {
+    const sameFigures = sameList(figures, state.figures) && view.dress === state.dress;
+    if (sameHouse && state.home.showGrid === gridOn && samePlace && sameFigures && eyeKey === eyeRig.key) {
       return;
     }
     if (!sameHouse) {
@@ -407,9 +410,10 @@ export function createStage(container) {
       setGrid(state.home, gridOn, mats.grid);
       state.home.showGrid = gridOn;
     }
-    const born = placeHomeFigures(state.home, figures, forgetFigure, view.placement);
+    const born = placeHomeFigures(state.home, figures, forgetFigure, view.placement, view.dress);
     state.placeKey = placeKey;
     state.figures = figures.slice();
+    state.dress = view.dress;
     if (view.eye) {
       eyeRig.lookFrom(state.home, view.eye, eyeKey);
     } else if (eyeRig.active) {
@@ -425,7 +429,7 @@ export function createStage(container) {
     renderNow();
   }
 
-  function applyCompare(areaM2, ids, tweenSize) {
+  function applyCompare(areaM2, ids, tweenSize, dress) {
     dropJobs((job) => job.name === 'plates');
     const list = footprints(ids);
     const endSide = sideOf(areaM2);
@@ -438,7 +442,7 @@ export function createStage(container) {
     const born = [];
     const finalSpots = spotsForSide(endSide, list);
     state.plates.forEach((plate, index) => {
-      const synced = syncSlots(plate.slots, content, ids, finalSpots[index], forgetFigure);
+      const synced = syncSlots(plate.slots, content, ids, finalSpots[index], forgetFigure, dress);
       plate.slots = synced.slots;
       born.push(...synced.born);
     });

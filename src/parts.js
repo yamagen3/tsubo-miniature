@@ -4,7 +4,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createFigure } from './figures.js';
-import { variantCount } from './sprite-art.js';
+import { pickVariant } from './sprite-art.js';
 import { formatArea, subjectById } from './data.js';
 
 export const PLATE_H = 0.08;
@@ -138,8 +138,9 @@ export function footprints(ids) {
  * @param {string[]} ids
  * @param {{ x: number, y: number, z: number }[]} spots
  * @param {(group: THREE.Object3D) => void} onRemove
+ * @param {number} [dress] 小物パターン for the adults
  */
-export function syncSlots(prev, parent, ids, spots, onRemove) {
+export function syncSlots(prev, parent, ids, spots, onRemove, dress = 0) {
   /** @type {Map<string, Slot[]>} */
   const pool = new Map();
   for (const slot of prev) {
@@ -148,7 +149,7 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
     list.push(slot);
     pool.set(key, list);
   }
-  // Figures of one kind take its models in turn by their order in the list (大人: くま, ライオン, きつね, たぬき, くま…).
+  // Figures of one kind take its models in turn by their order in the list (大人: くま, ライオン, きつね, たぬき).
   /** @type {Map<string, number>} */
   const seen = new Map();
   /** @type {Slot[]} */
@@ -160,7 +161,7 @@ export function syncSlots(prev, parent, ids, spots, onRemove) {
     const spot = spots[i];
     const nth = seen.get(id) ?? 0;
     seen.set(id, nth + 1);
-    const variant = nth % variantCount(id);
+    const variant = pickVariant(id, nth, dress);
     const existing = pool.get(`${id}:${variant}`)?.shift();
     if (existing) {
       existing.group.position.set(spot.x, spot.y, spot.z);

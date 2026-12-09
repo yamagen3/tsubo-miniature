@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { subjectById } from './data.js';
 import { spriteArt, variantCount } from './sprite-art.js';
 
-const ATLAS = 1024;
+const ATLAS = 2048;
 const canvas = document.createElement('canvas');
 canvas.width = canvas.height = ATLAS;
 const ctx = canvas.getContext('2d', { willReadFrequently: false });

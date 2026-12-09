@@ -637,9 +637,10 @@ export function clearRects(room, blocked) {
  * @param {string[]} ids
  * @param {(group: THREE.Object3D) => void} onRemove
  * @param {import('./data.js').Placement} placement
+ * @param {number} dress 小物パターン for the adults
  * @returns {THREE.Object3D[]} figures created by this call
  */
-export function placeHomeFigures(home, ids, onRemove, placement) {
+export function placeHomeFigures(home, ids, onRemove, placement, dress) {
   const list = footprints(ids);
   /** @type {{ x: number, y: number, z: number, yaw: number }[]} */
   const spots = new Array(ids.length);
@@ -685,7 +686,7 @@ export function placeHomeFigures(home, ids, onRemove, placement) {
       spots[index] = { x: row[i].x, y: 0, z: row[i].z, yaw: 0 };
     });
   }
-  const synced = syncSlots(home.slots, home.group, ids, spots, onRemove);
+  const synced = syncSlots(home.slots, home.group, ids, spots, onRemove, dress);
   home.slots = synced.slots;
   // Also undoes placeEyeFigures turning them toward the eye.
   home.slots.forEach((slot, index) => {
