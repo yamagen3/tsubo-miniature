@@ -29,6 +29,22 @@ import {
  * eye: first-person room in 住まい mode; null when looking down at the model.
  */
 
+/**
+ * 身近な広さ: everyday spaces from 1坪 to about 100坪, so the area can be set by what it looks like.
+ * Sizes are typical ones (court sizes are the official playing areas).
+ */
+export const AREA_EXAMPLES = [
+  { label: '畳2枚', m2: TSUBO_M2 },
+  { label: '6畳間', m2: 6 * JO_M2 },
+  { label: '駐車場1台', m2: 2.5 * 5 },
+  { label: 'ワンルーム', m2: 25 },
+  { label: '学校の教室', m2: 8 * 8 },
+  { label: '一戸建て（延床）', m2: 100 },
+  { label: 'バレーボールコート', m2: 18 * 9 },
+  { label: 'テニスコート', m2: 23.77 * 10.97 },
+  { label: '25mプール', m2: 25 * 13 },
+];
+
 const PRESETS = [
   {
     id: 'family4',
@@ -265,6 +281,7 @@ function boot() {
   }
 
   const areaMeta = document.getElementById('area-meta');
+  const areaExamples = document.getElementById('area-examples');
   const housingMeta = document.getElementById('housing-meta');
   const figuresMeta = document.getElementById('figures-meta');
   const placeGather = document.getElementById('place-gather');
@@ -273,7 +290,7 @@ function boot() {
   const placementMeta = document.getElementById('placement-meta');
   const placementNote = document.getElementById('placement-note');
   if (
-    !areaMeta || !housingMeta || !figuresMeta || !placementMeta || !placementNote ||
+    !areaMeta || !areaExamples || !housingMeta || !figuresMeta || !placementMeta || !placementNote ||
     !(placeGather instanceof HTMLButtonElement) ||
     !(placeScatter instanceof HTMLButtonElement) ||
     !(placeShuffle instanceof HTMLButtonElement)
@@ -439,6 +456,19 @@ function boot() {
     stepper.append(minus, count, plus);
     chip.append(dot, name, stepper);
     figureList.append(chip);
+  }
+
+  for (const example of AREA_EXAMPLES) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'preset';
+    const tsubo = example.m2 / TSUBO_M2;
+    button.textContent = `${example.label} ${Math.abs(tsubo - Math.round(tsubo)) < 1e-6 ? '' : '約'}${formatInputValue(Math.round(tsubo * 10) / 10)}坪`;
+    button.addEventListener('click', () => {
+      const value = state.areaUnit === 'tsubo' ? example.m2 / TSUBO_M2 : example.m2;
+      commit({ areaValue: clampArea(value, state.areaUnit) }, { refreshArea: true });
+    });
+    areaExamples.append(button);
   }
 
   // 大人の小物: steps through the accessory patterns (cast-models.js adults()).
@@ -612,6 +642,11 @@ function boot() {
       state.areaUnit === 'tsubo'
         ? `${formatInputValue(state.areaValue)}坪 · ${area.m2.toFixed(1)}㎡`
         : `${formatInputValue(state.areaValue)}㎡ · ${area.tsubo.toFixed(1)}坪`;
+
+    const areaM2 = toM2(state.areaValue, state.areaUnit);
+    AREA_EXAMPLES.forEach((example, i) => {
+      areaExamples.children[i]?.setAttribute('aria-pressed', String(Math.abs(example.m2 - areaM2) < 0.01));
+    });
 
     for (const button of housingList.querySelectorAll('.housing')) {
       if (!(button instanceof HTMLButtonElement)) continue;
