@@ -11,6 +11,7 @@ import { arrangeLabels as layoutLabels } from './labels.js';
 import { PLATE_Y, disposeOwned, footprints, syncSlots } from './parts.js';
 import { atlasCanvas, bakeStats, pruneFigures, updateFigures } from './figures.js';
 import { createPost } from './post.js';
+import { createBackdrop } from './backdrop.js';
 
 const BG = 0xf4f1ec;
 const LABEL_EDGE_PX = 18;
@@ -70,7 +71,10 @@ export function createStage(container) {
   container.append(renderer.domElement, labelRoot);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(BG);
+  const backdrop = createBackdrop(`#${BG.toString(16).padStart(6, '0')}`);
+  scene.background = backdrop.texture;
+  // First person looks out through windows and doors, where a screen-locked picture would slide with the view.
+  const plainBackground = new THREE.Color(BG);
   scene.fog = new THREE.Fog(BG, 14, 48);
 
   // HD-2D 風 post-processing (post.js); it owns the device pixel ratio and steps its quality down on slow screens.
@@ -135,10 +139,12 @@ export function createStage(container) {
       labelRoot.style.display = 'none';
       scene.fog.near = 30;
       scene.fog.far = 90;
+      scene.background = plainBackground;
     },
     onLeave() {
       controls.enabled = true;
       labelRoot.style.display = '';
+      scene.background = backdrop.texture;
       syncDepth();
     },
   });
@@ -175,6 +181,7 @@ export function createStage(container) {
       height,
     );
     post.setSize(width, height, window.devicePixelRatio || 1);
+    backdrop.resize(width, height, insets);
     labelRenderer.setSize(width, height);
     eyeRig.setAspect(width / height);
     labelRoot.classList.toggle('stage-labels--narrow', width - insets.left - insets.right < NARROW_STAGE_PX);
@@ -692,6 +699,8 @@ export function createStage(container) {
     ground.geometry.dispose();
     disposeMaterials(mats);
     post.dispose();
+    scene.background = null;
+    backdrop.dispose();
     if (window.__tsubo?.renderer === renderer) delete window.__tsubo;
     renderer.dispose();
     renderer.domElement.remove();

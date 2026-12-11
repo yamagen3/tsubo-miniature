@@ -146,6 +146,7 @@ python3 -m http.server
 - `src/scene.js`: three.js の 3D ステージ（見下ろしカメラ・照明・影・ラベル配置・フレーミング）
 - `src/plates.js`: 広さくらべの 3 枚の床板・ラベル・人形の配置
 - `src/area-examples.js`: 身近な広さ（畳2枚〜25mプール）の実寸と、指定面積の床板に載せる上から見た床の絵（canvas で描画）
+- `src/backdrop.js`: 構成主義の平面的な形で描いた抽象的な風景の背景（canvas で描き、画面の縦横比に合わせて描き直す）
 - `src/eyecam.js`: 一人称カメラ、室内照明、ドラッグ / ホイール / ピンチの見回し操作
 - `src/eye.js`: 一人称の立ち位置・視線・室内表示（`setInterior`）と、部屋内への人形の再配置
 - `src/ease.js`: アニメーションのイージング関数
