@@ -144,6 +144,7 @@ export function createStage(container) {
     onLeave() {
       controls.enabled = true;
       labelRoot.style.display = '';
+      backdrop.resize(viewW, viewH, insets);
       scene.background = backdrop.texture;
       syncDepth();
     },
@@ -181,7 +182,8 @@ export function createStage(container) {
       height,
     );
     post.setSize(width, height, window.devicePixelRatio || 1);
-    backdrop.resize(width, height, insets);
+    // Hidden in first person; onLeave draws it for the insets then.
+    if (!eyeRig.active) backdrop.resize(width, height, insets);
     labelRenderer.setSize(width, height);
     eyeRig.setAspect(width / height);
     labelRoot.classList.toggle('stage-labels--narrow', width - insets.left - insets.right < NARROW_STAGE_PX);
@@ -203,6 +205,7 @@ export function createStage(container) {
    * @param {{ top?: number, right?: number, bottom?: number, left?: number }} next
    */
   function setInsets(next) {
+    if (disposed) return;
     const incoming = {
       top: Math.max(0, Number(next.top) || 0),
       right: Math.max(0, Number(next.right) || 0),

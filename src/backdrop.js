@@ -20,6 +20,8 @@ const SUN = '#e2a65a';
 const INK = '#3a332e';
 /** Longest canvas side. The shapes are flat fills, so CSS pixels (capped here) are enough; no DPR. */
 const MAX_SIDE = 1280;
+/** Below this free width or height (canvas px) the landscape would be specks: plain paper instead. */
+const MIN_FREE = 40;
 
 /** @typedef {{ top: number, right: number, bottom: number, left: number }} Insets */
 
@@ -46,29 +48,40 @@ export function createBackdrop(paper = PAPER) {
   texture.generateMipmaps = false;
 
   let drawnKey = '';
+  let disposed = false;
 
   /**
    * Redraws at the viewport's aspect (a scene.background texture is stretched to fill the screen),
    * laid out in the part of the screen the title, panel or bottom sheet leave free.
    */
   function resize(width, height, insets) {
-    if (width < 1 || height < 1 || !ctx) return;
+    if (disposed || width < 1 || height < 1 || !ctx) return;
     const scale = Math.min(1, MAX_SIDE / Math.max(width, height));
     const w = Math.max(1, Math.round(width * scale));
     const h = Math.max(1, Math.round(height * scale));
+    const sx = w / width;
+    const sy = h / height;
     const free = {
-      x0: insets.left * scale,
-      x1: w - insets.right * scale,
-      y0: insets.top * scale,
-      y1: h - insets.bottom * scale,
+      x0: Math.min(w, insets.left * sx),
+      x1: Math.max(0, w - insets.right * sx),
+      y0: Math.min(h, insets.top * sy),
+      y1: Math.max(0, h - insets.bottom * sy),
     };
-    const key = `${w}|${h}|${Math.round(free.x0)}|${Math.round(free.x1)}|${Math.round(free.y0)}|${Math.round(free.y1)}`;
+    const plain = free.x1 - free.x0 < MIN_FREE || free.y1 - free.y0 < MIN_FREE;
+    const key = plain
+      ? `${w}|${h}|plain`
+      : `${w}|${h}|${Math.round(free.x0)}|${Math.round(free.x1)}|${Math.round(free.y0)}|${Math.round(free.y1)}`;
     if (key === drawnKey) return;
     const sizeChanged = w !== canvas.width || h !== canvas.height;
     drawnKey = key;
     canvas.width = w;
     canvas.height = h;
-    drawLandscape(ctx, w, h, free, paper);
+    if (plain) {
+      ctx.fillStyle = paper;
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      drawLandscape(ctx, w, h, free, paper);
+    }
     // A canvas resize needs a fresh GPU texture; three.js re-allocates it on the next upload.
     if (sizeChanged) texture.dispose();
     texture.needsUpdate = true;
@@ -78,6 +91,7 @@ export function createBackdrop(paper = PAPER) {
     texture,
     resize,
     dispose() {
+      disposed = true;
       texture.dispose();
       canvas.width = canvas.height = 0;
     },
@@ -92,13 +106,18 @@ export function createBackdrop(paper = PAPER) {
  * @param {string} paper
  */
 function drawLandscape(g, w, h, free, paper) {
-  const fw = Math.max(1, free.x1 - free.x0);
-  const fh = Math.max(1, free.y1 - free.y0);
+  const fw = free.x1 - free.x0;
+  const fh = free.y1 - free.y0;
   // Lengths go by the free area's short side, so the shapes keep their proportions from phone to desktop.
   const u = Math.min(fw, fh);
   /** x at a fraction across the free area */
   const at = (t) => free.x0 + t * fw;
   const horizon = free.y0 + fh * 0.3;
+  // The city keeps its spacing in u: on a wide screen it spreads to at most 1.6u around its centre
+  // instead of breaking into slivers. span >= u, so pieces that don't touch at span = u never touch.
+  const span = Math.min(fw, 1.6 * u);
+  /** x of a point in the city, given as a fraction across the free area at span = fw */
+  const city = (t) => at(0.54) + (t - 0.54) * span;
 
   // Sky: paper at the top, warming toward the horizon.
   const sky = g.createLinearGradient(0, 0, 0, horizon);
@@ -124,29 +143,29 @@ function drawLandscape(g, w, h, free, paper) {
   // all inside the free area so the panel never hides them.
   const blocks = [
     [0.38, 0.03, 0.07], [0.42, 0.02, 0.11], [0.45, 0.035, 0.05], [0.5, 0.018, 0.09],
-    [0.57, 0.04, 0.06], [0.62, 0.022, 0.13], [0.655, 0.03, 0.04],
+    [0.57, 0.04, 0.06], [0.628, 0.022, 0.13], [0.655, 0.03, 0.04],
   ];
   g.fillStyle = CITY;
-  for (const [x, bw, bh] of blocks) g.fillRect(at(x), horizon - bh * u, bw * u, bh * u);
+  for (const [x, bw, bh] of blocks) g.fillRect(city(x), horizon - bh * u, bw * u, bh * u);
   // One red block: the only warm accent in the city.
   g.fillStyle = RED;
-  g.fillRect(at(0.605), horizon - 0.075 * u, 0.012 * u, 0.075 * u);
+  g.fillRect(city(0.612), horizon - 0.075 * u, 0.012 * u, 0.075 * u);
   for (const x of [0.53, 0.55]) {
     g.fillStyle = CITY_NEAR;
-    g.fillRect(at(x), horizon - 0.15 * u, 0.008 * u, 0.15 * u);
+    g.fillRect(city(x), horizon - 0.15 * u, 0.008 * u, 0.15 * u);
     g.fillStyle = SMOKE;
     for (let i = 0; i < 4; i++) {
       g.beginPath();
-      g.arc(at(x) + 0.004 * u + i * 0.022 * u, horizon - (0.17 + i * 0.025) * u, (0.012 + i * 0.006) * u, 0, Math.PI * 2);
+      g.arc(city(x) + 0.004 * u + i * 0.022 * u, horizon - (0.17 + i * 0.025) * u, (0.012 + i * 0.006) * u, 0, Math.PI * 2);
       g.fill();
     }
   }
-  latticeTower(g, at(0.8), horizon, 0.2 * u, 0.03 * u);
+  latticeTower(g, city(0.8), horizon, 0.2 * u, 0.03 * u);
 
-  // Near hill on the left, overlapping the city's foot.
+  // Near hill on the left, from the screen edge to the foot of the first blocks.
   ridge(g, horizon, HILL_NEAR, [
-    [0, 0.035], [0.1, 0.045], [0.22, 0.02], [0.3, 0.012], [0.36, 0],
-  ].map(([x, y]) => [x * w, y * u]));
+    [0, 0.035], [city(0.1), 0.045], [city(0.22), 0.02], [city(0.3), 0.012], [city(0.43), 0],
+  ].map(([x, y]) => [x, y * u]));
 
   // The field: paper in level strips that crowd together toward the horizon, like rows of a field
   // seen far off. Level, not fanned: rays from one point would read as a sunburst.
@@ -179,22 +198,27 @@ function ridge(g, horizon, color, points) {
   g.fill();
 }
 
-/** A hyperboloid lattice tower in ink lines: straight struts between a wide foot and a narrow top. */
+/**
+ * A hyperboloid lattice tower in ink lines, seen from the side: two families of straight struts, each
+ * running from the wide foot ring to the narrow top ring a third of a turn round, and rings on the
+ * outline the struts trace, which narrows a little below the top like the real form.
+ */
 function latticeTower(g, x, base, height, foot) {
   const top = foot * 0.45;
-  const waist = 0.62;
+  const twist = (2 * Math.PI) / 3;
+  const struts = 8;
   g.strokeStyle = INK;
   g.lineWidth = Math.max(1, foot * 0.04);
   g.beginPath();
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    const a = (t - 0.5) * 2;
-    g.moveTo(x + a * foot, base);
-    g.lineTo(x - a * top, base - height);
+  for (let i = 0; i < struts; i++) {
+    const a = (i / struts) * Math.PI * 2;
+    for (const turn of [twist, -twist]) {
+      g.moveTo(x + foot * Math.cos(a), base);
+      g.lineTo(x + top * Math.cos(a + turn), base - height);
+    }
   }
-  // Rings at a few heights, narrowest a little above the middle like the real form.
   for (const t of [0.25, 0.5, 0.75, 1]) {
-    const r = foot + (top - foot) * t - Math.sin(Math.PI * Math.min(1, t / waist)) * foot * 0.18;
+    const r = Math.hypot((1 - t) * foot + t * top * Math.cos(twist), t * top * Math.sin(twist));
     g.moveTo(x - r, base - height * t);
     g.lineTo(x + r, base - height * t);
   }

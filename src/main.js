@@ -591,7 +591,8 @@ function boot() {
     if (leaving && sheetFoldedForEye) {
       sheetFoldedForEye = false;
       setSheet(true);
-    } else if (leaving) {
+    } else if (leaving || state.mode !== prev.mode) {
+      // A mode switch swaps the panel's sections, so on a phone the sheet changes height.
       syncInsets();
     }
     stage.setView(toView(state));
