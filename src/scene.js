@@ -39,7 +39,7 @@ const RELAYOUT_SCALE = 0.05;
  * @param {HTMLElement} container
  * @returns {{
  *   setView(view: import('./data.js').View): void,
- *   setInsets(insets: { top?: number, right?: number, bottom?: number, left?: number }): void,
+ *   setInsets(insets: { top?: number, right?: number, bottom?: number, left?: number }, options?: { refit?: boolean }): void,
  *   dispose(): void,
  * }}
  */
@@ -126,6 +126,11 @@ export function createStage(container) {
     placeKey: '',
     framed: false,
   };
+  /** @type {{ top: number, right: number, bottom: number, left: number }} */
+  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  let viewW = 0;
+  let viewH = 0;
+  let disposed = false;
   const eyeRig = createEyeRig(renderer, {
     scene,
     container,
@@ -144,14 +149,13 @@ export function createStage(container) {
     onLeave() {
       controls.enabled = true;
       labelRoot.style.display = '';
-      backdrop.resize(viewW, viewH, insets);
+      // dispose() leaves first person on its way out: no redraw for a backdrop about to go.
+      if (!disposed) backdrop.resize(viewW, viewH, insets);
       scene.background = backdrop.texture;
       syncDepth();
     },
   });
 
-  /** @type {{ top: number, right: number, bottom: number, left: number }} */
-  let insets = { top: 0, right: 0, bottom: 0, left: 0 };
   /** Content box the camera was fit to. Resize and insets reuse it so a mid-tween measure cannot shrink the frame. */
   let framedBox = /** @type {THREE.Box3 | null} */ (null);
   /** Camera pose the last frameContent aimed for; arrangeLabels lays labels out for it. */
@@ -162,11 +166,8 @@ export function createStage(container) {
   /** SUN_OFFSET turned to the camera's azimuth quarter. */
   const sunOffset = SUN_OFFSET.clone();
   let sunQuarter = 0;
-  let viewW = 0;
-  let viewH = 0;
   let layoutKey = '';
 
-  let disposed = false;
   let raf = 0;
 
   function applyViewport() {
@@ -203,8 +204,9 @@ export function createStage(container) {
 
   /**
    * @param {{ top?: number, right?: number, bottom?: number, left?: number }} next
+   * @param {{ refit?: boolean }} [options] refit: false when setView reframes right after
    */
-  function setInsets(next) {
+  function setInsets(next, options) {
     if (disposed) return;
     const incoming = {
       top: Math.max(0, Number(next.top) || 0),
@@ -221,7 +223,7 @@ export function createStage(container) {
     if (!applyViewport()) return;
     viewW = width;
     viewH = height;
-    if (!eyeRig.active) refit(false);
+    if (!eyeRig.active && options?.refit !== false) refit(false);
   }
 
   const observer = new ResizeObserver(resize);

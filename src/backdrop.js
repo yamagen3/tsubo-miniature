@@ -199,7 +199,7 @@ function ridge(g, horizon, color, points) {
 }
 
 /**
- * A hyperboloid lattice tower in ink lines, seen from the side: two families of straight struts, each
+ * A hyperboloid lattice tower in ink lines, seen from the side: straight struts, each
  * running from the wide foot ring to the narrow top ring a third of a turn round, and rings on the
  * outline the struts trace, which narrows a little below the top like the real form.
  */
@@ -212,10 +212,9 @@ function latticeTower(g, x, base, height, foot) {
   g.beginPath();
   for (let i = 0; i < struts; i++) {
     const a = (i / struts) * Math.PI * 2;
-    for (const turn of [twist, -twist]) {
-      g.moveTo(x + foot * Math.cos(a), base);
-      g.lineTo(x + top * Math.cos(a + turn), base - height);
-    }
+    // Seen from the side, one family already shows struts leaning both ways; its mirror would retrace them.
+    g.moveTo(x + foot * Math.cos(a), base);
+    g.lineTo(x + top * Math.cos(a + twist), base - height);
   }
   for (const t of [0.25, 0.5, 0.75, 1]) {
     const r = Math.hypot((1 - t) * foot + t * top * Math.cos(twist), t * top * Math.sin(twist));

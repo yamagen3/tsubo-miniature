@@ -552,7 +552,9 @@ function boot() {
     syncInsets();
   });
 
-  function syncInsets() {
+  /** @param {{ refit?: boolean } | Event} [options] refit: false when stage.setView reframes right after */
+  function syncInsets(options) {
+    const fit = { refit: options?.refit !== false };
     const mast = document.querySelector('.mast');
     const panelRect = panel.getBoundingClientRect();
     const top = mast instanceof HTMLElement ? Math.max(0, mast.getBoundingClientRect().bottom) : 0;
@@ -562,7 +564,7 @@ function boot() {
         right: 0,
         bottom: Math.max(0, window.innerHeight - panelRect.top),
         left: 0,
-      });
+      }, fit);
       return;
     }
     stage.setInsets({
@@ -570,7 +572,7 @@ function boot() {
       right: Math.max(0, window.innerWidth - panelRect.left),
       bottom: 0,
       left: 0,
-    });
+    }, fit);
   }
 
   window.addEventListener('resize', syncInsets);
@@ -591,9 +593,12 @@ function boot() {
     if (leaving && sheetFoldedForEye) {
       sheetFoldedForEye = false;
       setSheet(true);
-    } else if (leaving || state.mode !== prev.mode) {
-      // A mode switch swaps the panel's sections, so on a phone the sheet changes height.
+    } else if (leaving) {
       syncInsets();
+    } else if (state.mode !== prev.mode && !entering) {
+      // A mode switch swaps the panel's sections, so on a phone the sheet changes height. setView
+      // frames the new content just below, so the outgoing one is not refitted first.
+      syncInsets({ refit: false });
     }
     stage.setView(toView(state));
     if (entering) {
